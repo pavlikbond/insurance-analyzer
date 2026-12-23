@@ -193,8 +193,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
 export async function sendPasswordResetEmail(
   userEmail: string,
   userName: string | undefined,
-  resetUrl: string,
-  log: FastifyRequest["log"]
+  resetUrl: string
 ): Promise<void> {
   try {
     const displayName = userName || "there";
@@ -209,13 +208,160 @@ export async function sendPasswordResetEmail(
     });
 
     if (error) {
-      log.error(error, "Failed to send password reset email");
+      console.error("[Email] Failed to send password reset email", error);
       throw error;
     }
 
-    log.info(`Password reset email sent successfully to ${userEmail}, Resend ID: ${data?.id}`);
+    console.log(`[Email] Password reset email sent successfully to ${userEmail}, Resend ID: ${data?.id}`);
   } catch (error) {
-    log.error(error, "Error sending password reset email");
+    console.error("[Email] Error sending password reset email", error);
     // Don't throw - Better-Auth will handle the error appropriately
   }
+}
+
+// ---------------------------------------------------------------------------
+// Human review emails
+// ---------------------------------------------------------------------------
+
+const FROM_ADDRESS = "Insurance Analyzer <onboarding@resend.dev>"; // TODO: Update with your verified domain
+
+/** Escape user-supplied text before interpolating into HTML. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Shared layout for the review-related emails. `bodyHtml` must already be escaped / trusted. */
+function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: string; url: string }): string {
+  const button = cta
+    ? `<div style="text-align: center; margin: 30px 0;">
+            <a href="${escapeHtml(cta.url)}" style="display: inline-block; background: ${EMAIL_COLORS.primary}; color: ${EMAIL_COLORS.primaryForeground}; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">${escapeHtml(cta.label)}</a>
+          </div>`
+    : "";
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>${escapeHtml(title)}</title>
+      </head>
+      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
+        <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
+          <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">${escapeHtml(title)}</h1>
+        </div>
+        <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none; font-size: 16px; line-height: 1.6;">
+          ${bodyHtml}
+          ${button}
+          <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; margin-bottom: 0;">
+            Best regards,<br>The Insurance Analyzer Team
+          </p>
+        </div>
+      </body>
+    </html>
+  `;
+}
+
+/** Best-effort send: logs failures but never throws (email must not break payment/delivery flows). */
+async function sendEmailSafely(to: string[], subject: string, html: string, label: string): Promise<void> {
+  if (to.length === 0) return;
+  try {
+    const { data, error } = await resend.emails.send({ from: FROM_ADDRESS, to, subject, html });
+    if (error) {
+      console.error(`[Email] Failed to send ${label}`, error);
+      return;
+    }
+    console.log(`[Email] ${label} sent, Resend ID: ${data?.id}`);
+  } catch (error) {
+    console.error(`[Email] Error sending ${label}`, error);
+  }
+}
+
+function formatDate(date: Date): string {
+  return date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+}
+
+export interface ReviewEmailContext {
+  reviewId: string;
+  policyName: string;
+  customerName?: string | null;
+  customerEmail: string;
+}
+
+/** Customer: payment received, review queued. */
+export async function sendReviewReceivedEmail(ctx: ReviewEmailContext & { dueAt: Date }): Promise<void> {
+  const name = escapeHtml(ctx.customerName || "there");
+  const html = renderEmailLayout(
+    "We've received your policy",
+    `<p style="margin-top: 0;">Hi ${name},</p>
+     <p>Thanks for your payment. Your policy <strong>${escapeHtml(ctx.policyName)}</strong> is in our queue and a real
+     insurance professional will review it personally.</p>
+     <p>You can expect your written review within <strong>3–5 business days</strong> (by ${escapeHtml(formatDate(ctx.dueAt))} at the latest).
+     We'll email you the moment it's ready, and you can also check progress any time in your account.</p>`,
+    { label: "View your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely([ctx.customerEmail], "We've received your policy for review", html, "review received email");
+}
+
+/** Admin/reviewer: a new paid review is waiting. */
+export async function sendNewReviewAdminEmail(
+  ctx: ReviewEmailContext & { dueAt: Date; phone?: string | null }
+): Promise<void> {
+  const html = renderEmailLayout(
+    "New review in the queue",
+    `<p style="margin-top: 0;">A new paid review is waiting.</p>
+     <ul>
+       <li><strong>Customer:</strong> ${escapeHtml(ctx.customerName || "(no name)")} &lt;${escapeHtml(ctx.customerEmail)}&gt;</li>
+       <li><strong>Phone:</strong> ${escapeHtml(ctx.phone || "not provided")}</li>
+       <li><strong>Policy:</strong> ${escapeHtml(ctx.policyName)}</li>
+       <li><strong>Due:</strong> ${escapeHtml(formatDate(ctx.dueAt))}</li>
+     </ul>`,
+    { label: "Open in reviewer dashboard", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely(appConfig.adminEmails, `New review: ${ctx.policyName}`, html, "new review admin email");
+}
+
+/** Customer: written review is ready. */
+export async function sendReviewDeliveredEmail(ctx: ReviewEmailContext): Promise<void> {
+  const name = escapeHtml(ctx.customerName || "there");
+  const html = renderEmailLayout(
+    "Your policy review is ready",
+    `<p style="margin-top: 0;">Hi ${name},</p>
+     <p>Your written review of <strong>${escapeHtml(ctx.policyName)}</strong> is ready. It's stored in your account
+     alongside your policy, so you can come back to it any time.</p>
+     <p>Want to talk it through? You can add a <strong>30-minute call</strong> to go over the findings and ask questions
+     directly from the review page.</p>`,
+    { label: "Read your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely([ctx.customerEmail], `Your policy review is ready: ${ctx.policyName}`, html, "review delivered email");
+}
+
+/** Customer (booking link) + admin heads-up after the call add-on is purchased. */
+export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookingUrl?: string }): Promise<void> {
+  const name = escapeHtml(ctx.customerName || "there");
+  const bookingParagraph = ctx.bookingUrl
+    ? `<p>Pick a time that works for you using the button below.</p>`
+    : `<p>We'll reach out shortly to schedule a time that works for you.</p>`;
+  const customerHtml = renderEmailLayout(
+    "Your 30-minute call is booked in",
+    `<p style="margin-top: 0;">Hi ${name},</p>
+     <p>Thanks! Your 30-minute call to go over the review of <strong>${escapeHtml(ctx.policyName)}</strong> is paid for.</p>
+     ${bookingParagraph}`,
+    ctx.bookingUrl
+      ? { label: "Schedule your call", url: ctx.bookingUrl }
+      : { label: "View your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely([ctx.customerEmail], "Schedule your 30-minute policy review call", customerHtml, "call purchased email");
+
+  const adminHtml = renderEmailLayout(
+    "Call add-on purchased",
+    `<p style="margin-top: 0;">${escapeHtml(ctx.customerName || ctx.customerEmail)} purchased the 30-minute call for
+     <strong>${escapeHtml(ctx.policyName)}</strong>.</p>`,
+    { label: "Open review", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely(appConfig.adminEmails, `Call purchased: ${ctx.policyName}`, adminHtml, "call purchased admin email");
 }

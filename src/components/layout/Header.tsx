@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { useUser } from "@/hooks/useUser";
 import { signOut } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +24,9 @@ const mobileNavLinkPrimary =
   "block px-4 py-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer";
 
 export function Header() {
-  const { user, isAuthenticated } = useAuth();
+  const { user: authUser, isAuthenticated } = useAuth();
+  const { data: profile } = useUser();
+  const user = { ...authUser, isAdmin: profile?.isAdmin ?? false };
   const navigate = useNavigate();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -85,17 +88,19 @@ export function Header() {
                   Policies
                 </Link>
                 <Link
-                  to="/reports"
-                  className={cn(navLinkGhost, isActive("/reports") && "bg-accent text-accent-foreground font-semibold")}
+                  to="/reviews"
+                  className={cn(navLinkGhost, isActive("/reviews") && "bg-accent text-accent-foreground font-semibold")}
                 >
-                  Reports
+                  Reviews
                 </Link>
-                <Link
-                  to="/billing"
-                  className={cn(navLinkGhost, isActive("/billing") && "bg-accent text-accent-foreground font-semibold")}
-                >
-                  Billing
-                </Link>
+                {user?.isAdmin && (
+                  <Link
+                    to="/admin"
+                    className={cn(navLinkGhost, isActive("/admin") && "bg-accent text-accent-foreground font-semibold")}
+                  >
+                    Reviewer
+                  </Link>
+                )}
 
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -221,25 +226,27 @@ export function Header() {
                   Policies
                 </Link>
                 <Link
-                  to="/reports"
+                  to="/reviews"
                   onClick={closeMobileMenu}
                   className={cn(
                     mobileNavLink,
-                    isActive("/reports") && "bg-accent text-accent-foreground font-semibold"
+                    isActive("/reviews") && "bg-accent text-accent-foreground font-semibold"
                   )}
                 >
-                  Reports
+                  Reviews
                 </Link>
-                <Link
-                  to="/billing"
-                  onClick={closeMobileMenu}
-                  className={cn(
-                    mobileNavLink,
-                    isActive("/billing") && "bg-accent text-accent-foreground font-semibold"
-                  )}
-                >
-                  Billing
-                </Link>
+                {user?.isAdmin && (
+                  <Link
+                    to="/admin"
+                    onClick={closeMobileMenu}
+                    className={cn(
+                      mobileNavLink,
+                      isActive("/admin") && "bg-accent text-accent-foreground font-semibold"
+                    )}
+                  >
+                    Reviewer
+                  </Link>
+                )}
                 <div className="border-t pt-2 mt-2">
                   <Link
                     to="/settings"

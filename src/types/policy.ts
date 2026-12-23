@@ -50,17 +50,3 @@ export interface Analysis {
   commonIssues?: string[];
   roofingSidingCoverage?: string;
 }
-
-export interface BatchAnalysisRequest {
-  policyIds: string[];
-}
-
-export interface BatchAnalysisResponse {
-  analyses: Array<{
-    policyId: string;
-    analysisId: string;
-    status: string;
-  }>;
-  message: string;
-}
-

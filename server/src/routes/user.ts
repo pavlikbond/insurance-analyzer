@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { userProfiles } from "../db/schema.js";
-import { requireAuth } from "../middleware/auth.js";
+import { requireAuth, isAdminEmail } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 

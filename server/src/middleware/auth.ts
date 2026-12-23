@@ -2,6 +2,11 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import { ErrorCode } from "../types/index";
 import { sendErrorResponse } from "../utils/errors";
 import { auth } from "../utils/auth";
+import { appConfig } from "../config/index";
+
+export function isAdminEmail(email: string | undefined | null): boolean {
+  return !!email && appConfig.adminEmails.includes(email.toLowerCase());
+}
 
 // Get user from Better-Auth session
 export async function authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -48,5 +53,17 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply):
   // If user is not set, authenticate already sent the error response
   if (!request.user) {
     return;
+  }
+}
+
+// Middleware to require an authenticated admin (reviewer). Sends 401/403 itself and leaves request.user unset on failure.
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await authenticate(request, reply);
+  if (!request.user) {
+    return;
+  }
+  if (!isAdminEmail(request.user.email)) {
+    request.user = undefined;
+    return sendErrorResponse(reply, 403, ErrorCode.FORBIDDEN, "Reviewer access required");
   }
 }

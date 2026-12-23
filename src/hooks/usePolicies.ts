@@ -4,8 +4,6 @@ import type {
   Policy,
   PoliciesResponse,
   UploadPolicyResponse,
-  BatchAnalysisRequest,
-  BatchAnalysisResponse,
 } from "@/types/policy";
 
 const queryKeys = {
@@ -72,22 +70,6 @@ export function useDeletePolicy() {
       queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
       // Invalidate the specific detail query for the deleted policy
       queryClient.invalidateQueries({ queryKey: queryKeys.detail(deletedId) });
-    },
-  });
-}
-
-export function useBatchAnalysis() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (data: BatchAnalysisRequest) => {
-      return apiRequest<BatchAnalysisResponse>("/analyses/batch", {
-        method: "POST",
-        body: JSON.stringify(data),
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.all });
     },
   });
 }

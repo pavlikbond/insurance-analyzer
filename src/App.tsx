@@ -5,6 +5,7 @@ import { queryClient } from "@/lib/queryClient";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ConditionalLayout } from "@/components/layout/ConditionalLayout";
+import { LandingLayout } from "@/components/layout/LandingLayout";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { GuestRoute } from "@/components/GuestRoute";
 import { SignIn } from "@/pages/auth/SignIn";
@@ -16,9 +17,11 @@ import { Dashboard } from "@/pages/Dashboard";
 import { Policies } from "@/pages/Policies";
 import { PolicyDetail } from "@/pages/PolicyDetail";
 import { Upload } from "@/pages/Upload";
-import { Reports } from "@/pages/Reports";
-import { ReportDetail } from "@/pages/ReportDetail";
-import { Billing } from "@/pages/Billing";
+import { Reviews } from "@/pages/Reviews";
+import { ReviewDetail } from "@/pages/ReviewDetail";
+import { AdminQueue } from "@/pages/admin/AdminQueue";
+import { AdminReviewDetail } from "@/pages/admin/AdminReviewDetail";
+import { AdminRoute } from "@/components/AdminRoute";
 import { Settings } from "@/pages/Settings";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
@@ -38,7 +41,7 @@ function App() {
             <Route
               element={
                 <GuestRoute>
-                  <AppLayout />
+                  <LandingLayout />
                 </GuestRoute>
               }
             >
@@ -60,9 +63,24 @@ function App() {
               <Route path="/policies" element={<Policies />} />
               <Route path="/policies/:id" element={<PolicyDetail />} />
               <Route path="/upload" element={<Upload />} />
-              <Route path="/reports" element={<Reports />} />
-              <Route path="/reports/:id" element={<ReportDetail />} />
-              <Route path="/billing" element={<Billing />} />
+              <Route path="/reviews" element={<Reviews />} />
+              <Route path="/reviews/:id" element={<ReviewDetail />} />
+              <Route
+                path="/admin"
+                element={
+                  <AdminRoute>
+                    <AdminQueue />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/reviews/:id"
+                element={
+                  <AdminRoute>
+                    <AdminReviewDetail />
+                  </AdminRoute>
+                }
+              />
               <Route path="/settings" element={<Settings />} />
             </Route>
 

@@ -1,6 +1,5 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import type { FastifyRequest } from "fastify";
 import { db } from "../db/index";
 import { appConfig } from "../config/index";
 import { sendPasswordResetEmail } from "./email.js";
@@ -23,23 +22,7 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     sendResetPassword: async ({ user, url }) => {
       // This function is called by Better-Auth when a password reset is requested
-      // Since Better-Auth doesn't pass FastifyRequest directly, we create a simple logger
-      // In production, you might want to use a proper logger service
-      // Create a minimal logger compatible with FastifyRequest["log"]
-      // Better-Auth doesn't provide request context, so we use console logging
-      const log = {
-        info: (message: string) => console.log(`[Password Reset] ${message}`),
-        error: (error: unknown, message: string) => console.error(`[Password Reset] ${message}`, error),
-        warn: (message: string) => console.warn(`[Password Reset] ${message}`),
-        debug: (message: string) => console.debug(`[Password Reset] ${message}`),
-        fatal: (error: unknown, message: string) => console.error(`[Password Reset FATAL] ${message}`, error),
-        trace: (message: string) => console.trace(`[Password Reset] ${message}`),
-        child: () => log,
-        level: "info",
-        silent: false,
-      } as unknown as FastifyRequest["log"];
-
-      await sendPasswordResetEmail(user.email, user.name || undefined, url, log);
+      await sendPasswordResetEmail(user.email, user.name || undefined, url);
     },
     resetPasswordTokenExpiresIn: 3600, // Token expires in 1 hour (3600 seconds)
   },

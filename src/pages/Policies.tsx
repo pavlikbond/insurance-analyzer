@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { usePolicies } from "@/hooks/usePolicies";
 import { useDeletePolicy } from "@/hooks/usePolicies";
+import { useReviews } from "@/hooks/useReviews";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -24,6 +25,9 @@ export function Policies() {
 
   const { data: policiesData, isLoading } = usePolicies();
   const deletePolicy = useDeletePolicy();
+  const { data: reviewsData } = useReviews();
+  // Map each policy to its review so the table can show the review's status.
+  const reviewByPolicy = new Map((reviewsData?.reviews ?? []).map((r) => [r.policy?.id, r]));
 
   const policies = policiesData?.policies || [];
 
@@ -55,12 +59,12 @@ export function Policies() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">Policies</h1>
-          <p className="text-muted-foreground mt-2">Manage and analyze your insurance policies</p>
+          <p className="text-muted-foreground mt-2">Your uploaded policies, stored securely</p>
         </div>
         <Link to="/upload">
           <Button>
             <Upload className="mr-2 h-4 w-4" />
-            Upload Policy
+            Request a Review
           </Button>
         </Link>
       </div>
@@ -68,7 +72,7 @@ export function Policies() {
       <Card>
         <CardHeader>
           <CardTitle>All Policies</CardTitle>
-          <CardDescription>Click on a policy to view details and generate reports</CardDescription>
+          <CardDescription>Click on a policy to see its details and review</CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -78,7 +82,7 @@ export function Policies() {
               <FileText className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
               <p className="text-muted-foreground mb-4">No policies yet</p>
               <Link to="/upload">
-                <Button>Upload Your First Policy</Button>
+                <Button>Request Your First Review</Button>
               </Link>
             </div>
           ) : (
@@ -88,7 +92,7 @@ export function Policies() {
                   <TableHead>File Name</TableHead>
                   <TableHead>Coverage Period</TableHead>
                   <TableHead>Description</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>Review</TableHead>
                   <TableHead>Uploaded</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -107,7 +111,11 @@ export function Policies() {
                     </TableCell>
                     <TableCell className="max-w-[200px] truncate">{policy.description || "—"}</TableCell>
                     <TableCell>
-                      <StatusChip status={policy.status} />
+                      {reviewByPolicy.get(policy.id) ? (
+                        <StatusChip status={reviewByPolicy.get(policy.id)!.status} />
+                      ) : (
+                        <span className="text-muted-foreground">Not requested</span>
+                      )}
                     </TableCell>
                     <TableCell>{new Date(policy.uploadedAt).toLocaleDateString()}</TableCell>
                     <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>

@@ -5,14 +5,16 @@ import { user } from "./auth-schema";
 export const subscriptionStatusEnum = pgEnum("subscription_status", ["active", "canceled", "past_due", "trialing"]);
 export const subscriptionPlanEnum = pgEnum("subscription_plan", ["ai_analyzer", "ai_analyzer_plus"]);
 export const contractStatusEnum = pgEnum("contract_status", ["uploaded", "processing", "analyzed", "failed"]);
+// pending = created, awaiting payment; queued = paid, waiting for reviewer
 export const humanReviewStatusEnum = pgEnum("human_review_status", [
   "pending",
+  "queued",
   "in_progress",
   "completed",
   "cancelled",
 ]);
 export const paymentStatusEnum = pgEnum("payment_status", ["pending", "succeeded", "failed", "refunded"]);
-export const paymentTypeEnum = pgEnum("payment_type", ["subscription", "human_review", "one_time"]);
+export const paymentTypeEnum = pgEnum("payment_type", ["subscription", "human_review", "one_time", "call_addon"]);
 export const emailNotificationTypeEnum = pgEnum("email_notification_type", [
   "analysis_ready",
   "comparison_ready",
@@ -103,9 +105,23 @@ export const humanReviews = pgTable("human_reviews", {
   analysisId: uuid("analysis_id").references(() => analyses.id, { onDelete: "cascade" }),
   comparisonId: uuid("comparison_id").references(() => comparisons.id, { onDelete: "cascade" }),
   status: humanReviewStatusEnum("status").notNull().default("pending"),
+  // Customer-provided context (property type, state, claims history, concerns, ...)
+  intakeAnswers: jsonb("intake_answers"),
+  contactPhone: varchar("contact_phone", { length: 50 }),
+  contactConsent: boolean("contact_consent").notNull().default(false),
+  // User-facing written assessment (markdown). Only exposed to the customer once status = completed.
+  assessment: text("assessment"),
+  // Admin-only AI draft to help the reviewer get started. Never shown to customers.
+  aiDraft: text("ai_draft"),
   requestedAt: timestamp("requested_at").notNull().defaultNow(),
+  paidAt: timestamp("paid_at"),
+  dueAt: timestamp("due_at"),
   completedAt: timestamp("completed_at"),
+  // Internal reviewer notes (never exposed to customers)
   reviewerNotes: text("reviewer_notes"),
+  checkoutSessionId: varchar("checkout_session_id", { length: 255 }),
+  callCheckoutSessionId: varchar("call_checkout_session_id", { length: 255 }),
+  callPaidAt: timestamp("call_paid_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

@@ -42,18 +42,9 @@ export function LandingHeader() {
           </Link>
 
           <nav className="hidden items-center gap-6 md:flex">
-            <a
-              href="#features"
-              className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Features
-            </a>
-            <a
-              href="#pricing"
-              className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Pricing
-            </a>
+            <Link to="/" className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+              Home
+            </Link>
             {isAuthenticated ? (
               <>
                 <Link to="/dashboard">
@@ -61,6 +52,9 @@ export function LandingHeader() {
                 </Link>
                 <Link to="/policies">
                   <Button variant="ghost">Policies</Button>
+                </Link>
+                <Link to="/reviews">
+                  <Button variant="ghost">Reviews</Button>
                 </Link>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -147,18 +141,11 @@ export function LandingHeader() {
                   Policies
                 </Link>
                 <Link
-                  to="/reports"
+                  to="/reviews"
                   onClick={closeMobileMenu}
                   className="block px-4 py-2 rounded-md hover:bg-accent transition-colors"
                 >
-                  Reports
-                </Link>
-                <Link
-                  to="/billing"
-                  onClick={closeMobileMenu}
-                  className="block px-4 py-2 rounded-md hover:bg-accent transition-colors"
-                >
-                  Billing
+                  Reviews
                 </Link>
                 <div className="border-t pt-2 mt-2">
                   <Link
@@ -187,20 +174,9 @@ export function LandingHeader() {
               </>
             ) : (
               <>
-                <a
-                  href="#features"
-                  onClick={closeMobileMenu}
-                  className="block px-4 py-2 rounded-md hover:bg-accent transition-colors"
-                >
-                  Features
-                </a>
-                <a
-                  href="#pricing"
-                  onClick={closeMobileMenu}
-                  className="block px-4 py-2 rounded-md hover:bg-accent transition-colors"
-                >
-                  Pricing
-                </a>
+                <Link to="/" onClick={closeMobileMenu} className="block px-4 py-2 rounded-md hover:bg-accent transition-colors">
+                  Home
+                </Link>
                 <Link
                   to="/signin"
                   onClick={closeMobileMenu}

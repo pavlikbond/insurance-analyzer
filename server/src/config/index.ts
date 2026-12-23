@@ -39,8 +39,24 @@ export const appConfig = {
     url: process.env.BETTER_AUTH_URL || `http://localhost:${process.env.PORT || "3001"}`,
   },
 
-  // Configuration
-  humanReviewPriceCents: parseInt(process.env.HUMAN_REVIEW_PRICE_CENTS || "15000", 10),
+  // Frontend (used for Stripe redirect URLs and links in emails)
+  frontendOrigin: process.env.FRONTEND_ORIGIN || "http://localhost:5173",
+
+  // Pricing (USD cents)
+  reviewPriceCents: parseInt(process.env.REVIEW_PRICE_CENTS || "25000", 10), // $250 policy review
+  callPriceCents: parseInt(process.env.CALL_PRICE_CENTS || "10000", 10), // $100 30-minute call add-on
+
+  // Reviewer / admin access: comma-separated list of emails
+  adminEmails: (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+
+  // Where customers book their 30-minute call after purchasing it (e.g. a Calendly link)
+  callBookingUrl: process.env.CALL_BOOKING_URL || "",
+
+  // Promised turnaround, in days, used to compute a review's due date
+  reviewTurnaroundDays: parseInt(process.env.REVIEW_TURNAROUND_DAYS || "5", 10),
 };
 
 export default appConfig;
@@ -56,6 +72,20 @@ const requiredEnvVars = [
   "RESEND_API_KEY",
   "BETTER_AUTH_SECRET",
 ];
+
+if (!process.env.STRIPE_WEBHOOK_SECRET) {
+  console.warn("[config] STRIPE_WEBHOOK_SECRET is not set: the Stripe webhook will reject all events.");
+}
+if (appConfig.adminEmails.length === 0) {
+  console.warn("[config] ADMIN_EMAILS is not set: nobody will be able to access the reviewer dashboard.");
+}
+
+if (!process.env.STRIPE_WEBHOOK_SECRET) {
+  console.warn("[config] STRIPE_WEBHOOK_SECRET is not set: the Stripe webhook will reject all events.");
+}
+if (appConfig.adminEmails.length === 0) {
+  console.warn("[config] ADMIN_EMAILS is not set: nobody will be able to access the reviewer dashboard.");
+}
 
 for (const envVar of requiredEnvVars) {
   if (!process.env[envVar]) {

@@ -3,6 +3,9 @@ import { authRoutes } from "./auth";
 import { policiesRoutes } from "./policies";
 import { userRoutes } from "./user";
 import { analysesRoutes } from "./analyses";
+import { reviewsRoutes } from "./reviews";
+import { adminReviewsRoutes } from "./admin-reviews";
+import { stripeWebhookRoutes } from "./stripe-webhook";
 
 export async function registerRoutes(fastify: FastifyInstance) {
   // Register Better Auth routes (must be registered early to handle /api/auth/*)
@@ -17,8 +20,12 @@ export async function registerRoutes(fastify: FastifyInstance) {
   // Register analysis routes
   await fastify.register(analysesRoutes);
 
-  // TODO: Register other route modules here
-  // await fastify.register(reportsRoutes, { prefix: "/api/reports" });
-  // await fastify.register(humanReviewsRoutes, { prefix: "/api/human-reviews" });
-  // await fastify.register(subscriptionsRoutes, { prefix: "/api/subscriptions" });
+  // Human review flow (customer-facing)
+  await fastify.register(reviewsRoutes);
+
+  // Reviewer / admin dashboard API
+  await fastify.register(adminReviewsRoutes);
+
+  // Stripe webhook (encapsulated: it needs the raw request body for signature verification)
+  await fastify.register(stripeWebhookRoutes);
 }

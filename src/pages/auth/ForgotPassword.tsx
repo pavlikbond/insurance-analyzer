@@ -67,7 +67,7 @@ export function ForgotPassword() {
   };
 
   return (
-    <div className="-mx-4 -my-8 flex items-center justify-center px-6" style={{ height: "calc(100vh - 4rem)" }}>
+    <div className="flex items-center justify-center px-6" style={{ height: "calc(100vh - 4rem)" }}>
       <Card className="w-full max-w-lg">
         <CardHeader>
           <CardTitle className="text-3xl font-bold">Forgot Password</CardTitle>

@@ -1,20 +1,56 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Disclaimer } from "@/components/Disclaimer";
+import { useAuth } from "@/contexts/AuthContext";
+import { usePricing } from "@/hooks/useReviews";
+import { formatPrice } from "@/lib/format";
 import {
-  FileText,
-  Brain,
-  BarChart3,
+  UserCheck,
   Shield,
   CheckCircle2,
   ArrowRight,
-  Sparkles,
-  TrendingUp,
-  Users,
-  Zap,
+  Upload,
+  ClipboardList,
+  FileText,
+  Phone,
+  Lock,
 } from "lucide-react";
 
+const FAQ = [
+  {
+    q: "Who actually reviews my policy?",
+    a: "A real person, not software. Your review is written by an insurance professional who works with insurance carriers and claims every day, so they know which clauses tend to cost policyholders money.",
+  },
+  {
+    q: "What do I get?",
+    a: "A written review of your policy in plain English: what's covered, what isn't, where the gaps and fine-print traps are, and what to ask your carrier or agent. It's stored in your account next to your policy so you can come back to it any time.",
+  },
+  {
+    q: "Why do you ask me questions about my home?",
+    a: "A policy only tells half the story. Knowing things like your roof's age, past claims and what worries you lets the reviewer focus on what matters for your situation instead of giving generic advice.",
+  },
+  {
+    q: "How long does it take?",
+    a: "Usually 3–5 business days after payment. We email you as soon as your review is ready.",
+  },
+  {
+    q: "What does the 30-minute call add?",
+    a: "A one-on-one conversation after you've read your review, to walk through the findings, ask questions and decide on next steps. You can add it from your review page once it's delivered.",
+  },
+  {
+    q: "Is my policy kept private?",
+    a: "Your policy is stored securely and is only seen by you and your reviewer. We never sell your information.",
+  },
+];
+
 export function Home() {
+  const { isAuthenticated } = useAuth();
+  const { data: pricing } = usePricing();
+  const reviewPrice = formatPrice(pricing?.reviewPriceCents ?? 25000);
+  const callPrice = formatPrice(pricing?.callPriceCents ?? 10000);
+  const ctaTo = isAuthenticated ? "/upload" : "/signup";
+
   return (
     <div className="min-h-screen">
       {/* Hero Section */}
@@ -22,145 +58,105 @@ export function Home() {
         <div className="container mx-auto px-4 py-24 md:py-32">
           <div className="mx-auto max-w-4xl text-center">
             <div className="mb-6 inline-flex items-center gap-2 rounded-full border bg-background px-4 py-2 text-sm">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <span>AI-Powered Insurance Analysis</span>
+              <UserCheck className="h-4 w-4 text-primary" />
+              <span>Reviewed by a real person, not a chatbot</span>
             </div>
             <h1 className="mb-6 text-4xl font-bold tracking-tight sm:text-5xl md:text-6xl">
-              Understand Your Insurance Policies
-              <span className="text-primary"> Instantly</span>
+              Your Homeowner's Policy Has Gaps.
+              <span className="text-primary"> You Just Don't Know It Yet.</span>
             </h1>
             <p className="mb-8 text-lg text-muted-foreground sm:text-xl">
-              Upload your insurance policies and get AI-powered analysis in minutes. Identify coverage gaps, hidden
-              clauses, and potential issues before they become problems.
+              Confusing fine print and options you weren't sure about when you signed up. Most policies have holes that
+              only show up when you need coverage most. An insurance professional who deals with carriers every day will
+              read yours and tell you what they find.
             </p>
             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-              <Link to="/signup">
+              <Link to={ctaTo}>
                 <Button size="lg" className="w-full sm:w-auto">
-                  Analyze Your Policy
+                  Get My Policy Reviewed — {reviewPrice}
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Button>
               </Link>
-              <Link to="/signin">
-                <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                  Already have an account? Sign In
-                </Button>
-              </Link>
+              {!isAuthenticated && (
+                <Link to="/signin">
+                  <Button size="lg" variant="outline" className="w-full sm:w-auto">
+                    Already have an account? Sign In
+                  </Button>
+                </Link>
+              )}
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">Start analyzing in minutes</p>
+            <p className="mt-4 text-sm text-muted-foreground">Written review in 3–5 business days</p>
           </div>
         </div>
       </section>
 
-      {/* Features Section */}
-      <section id="features" className="py-24 scroll-mt-20">
+      {/* How it works */}
+      <section id="how-it-works" className="py-24 scroll-mt-20">
         <div className="container mx-auto px-4">
           <div className="mb-16 text-center">
-            <h2 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">
-              Everything You Need to Analyze Insurance Policies
-            </h2>
+            <h2 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">How it works</h2>
             <p className="mx-auto max-w-2xl text-lg text-muted-foreground">
-              Powerful AI technology combined with human expertise to help you understand your insurance coverage
+              Four simple steps. You spend about five minutes; we do the heavy lifting.
             </p>
           </div>
 
-          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
-            <Card>
-              <CardHeader>
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                  <Brain className="h-6 w-6 text-primary" />
-                </div>
-                <CardTitle>AI-Powered Analysis</CardTitle>
-                <CardDescription>
-                  Advanced AI analyzes your policies to extract key terms, coverage details, and identify potential
-                  issues
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                  <BarChart3 className="h-6 w-6 text-primary" />
-                </div>
-                <CardTitle>Year-over-Year Reports</CardTitle>
-                <CardDescription>
-                  Automatically compare your current policy with previous years to spot changes in coverage, premiums,
-                  and terms
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                  <Shield className="h-6 w-6 text-primary" />
-                </div>
-                <CardTitle>Coverage Gap Detection</CardTitle>
-                <CardDescription>
-                  Identify missed coverage areas, hidden clauses, and potential gaps that could leave you unprotected
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                  <FileText className="h-6 w-6 text-primary" />
-                </div>
-                <CardTitle>Easy Upload</CardTitle>
-                <CardDescription>
-                  Simply upload your insurance policies. Our system handles the rest, extracting and analyzing all the
-                  important information
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                  <TrendingUp className="h-6 w-6 text-primary" />
-                </div>
-                <CardTitle>Change Detection</CardTitle>
-                <CardDescription>
-                  Get notified of changes in premiums, deductibles, coverage limits, and terms between policy renewals
-                </CardDescription>
-              </CardHeader>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                  <Users className="h-6 w-6 text-primary" />
-                </div>
-                <CardTitle>Human Review Available</CardTitle>
-                <CardDescription>
-                  Optional professional review by licensed insurance experts for additional peace of mind
-                </CardDescription>
-              </CardHeader>
-            </Card>
+          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                icon: Upload,
+                title: "1. Upload your policy",
+                text: "Securely upload the PDF from your carrier. Don't worry about formatting.",
+              },
+              {
+                icon: ClipboardList,
+                title: "2. Tell us about your situation",
+                text: "A short questionnaire about your property, past claims and what worries you.",
+              },
+              {
+                icon: FileText,
+                title: "3. Get your written review",
+                text: "Within 3–5 business days, a clear plain-English report lands in your inbox and your account.",
+              },
+              {
+                icon: Phone,
+                title: "4. Talk it through (optional)",
+                text: `Add a 30-minute call for ${callPrice} to go over the findings and your next steps.`,
+              },
+            ].map(({ icon: Icon, title, text }) => (
+              <Card key={title}>
+                <CardHeader>
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
+                    <Icon className="h-6 w-6 text-primary" />
+                  </div>
+                  <CardTitle>{title}</CardTitle>
+                  <CardDescription>{text}</CardDescription>
+                </CardHeader>
+              </Card>
+            ))}
           </div>
         </div>
       </section>
 
       {/* Benefits Section */}
-      <section className="bg-muted/50 py-24">
+      <section id="features" className="bg-muted/50 py-24 scroll-mt-20">
         <div className="container mx-auto px-4">
           <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
             <div>
-              <h2 className="mb-6 text-3xl font-bold tracking-tight sm:text-4xl">Save Time and Money</h2>
+              <h2 className="mb-6 text-3xl font-bold tracking-tight sm:text-4xl">Stop Guessing About Your Coverage</h2>
               <p className="mb-8 text-lg text-muted-foreground">
-                Reading through insurance policies can take hours. Our AI-powered analysis delivers comprehensive
-                insights in minutes, helping you make informed decisions about your coverage.
+                Insurance policies are dense and full of fine print. Instead of spending hours trying to decode yours,
+                have someone who knows where the problems hide read it for you, and get a report you can act on.
               </p>
               <ul className="space-y-4">
                 {[
-                  "Identify coverage gaps before you need them",
-                  "Spot hidden clauses that could limit your coverage",
-                  "Compare policies year-over-year automatically",
-                  "Get professional human review when needed",
+                  "A real person personally reads your policy, not an automated summary",
+                  "Reviewed with your situation in mind, not generic advice",
+                  "Coverage gaps and hidden clauses flagged before they cost you",
+                  "Plain-English written review with clear recommendations",
+                  "Your policy and review stored safely in your account",
                 ].map((benefit) => (
                   <li key={benefit} className="flex items-start gap-3">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary" />
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
                     <span>{benefit}</span>
                   </li>
                 ))}
@@ -171,21 +167,27 @@ export function Home() {
                 <div className="absolute -inset-4 rounded-lg bg-primary/20 blur-2xl" />
                 <Card className="relative">
                   <CardHeader>
-                    <CardTitle>Example Analysis</CardTitle>
-                    <CardDescription>See what our AI detects</CardDescription>
+                    <CardTitle>Example of what a review can flag</CardTitle>
+                    <CardDescription>Illustrative only</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Deductible</p>
-                      <p className="text-2xl font-bold">$1,000</p>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">Coverage Limit</p>
-                      <p className="text-2xl font-bold">$500,000</p>
-                    </div>
                     <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3">
-                      <p className="text-sm font-medium text-destructive">⚠️ Coverage Gap Detected</p>
-                      <p className="text-xs text-muted-foreground">Roofing and siding coverage may be limited</p>
+                      <p className="text-sm font-medium text-destructive">Possible gap: roof coverage</p>
+                      <p className="text-xs text-muted-foreground">
+                        Roof damage may be paid at depreciated value rather than replacement cost.
+                      </p>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <p className="text-sm font-medium">Worth asking your carrier</p>
+                      <p className="text-xs text-muted-foreground">
+                        Whether a separate wind/hail deductible applies, and how it's calculated.
+                      </p>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <p className="text-sm font-medium">Check your limits</p>
+                      <p className="text-xs text-muted-foreground">
+                        Whether your dwelling limit still matches current rebuilding costs.
+                      </p>
                     </div>
                   </CardContent>
                 </Card>
@@ -201,79 +203,92 @@ export function Home() {
           <div className="mb-16 text-center">
             <h2 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Simple, Transparent Pricing</h2>
             <p className="mx-auto max-w-2xl text-lg text-muted-foreground">
-              Choose the plan that works for you. Both plans include unlimited policy uploads and AI analysis.
+              One flat price per policy. No subscription, no surprises.
             </p>
           </div>
 
           <div className="mx-auto grid max-w-4xl gap-8 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>AI Analyzer</CardTitle>
-                <CardDescription>Perfect for individuals</CardDescription>
-                <div className="mt-4">
-                  <span className="text-4xl font-bold">$29</span>
-                  <span className="text-muted-foreground">/month</span>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <ul className="space-y-3">
-                  {[
-                    "Unlimited policy uploads",
-                    "AI-powered analysis",
-                    "Year-over-year reports",
-                    "Coverage gap detection",
-                    "Email notifications",
-                  ].map((feature) => (
-                    <li key={feature} className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-primary" />
-                      <span className="text-sm">{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-                <Link to="/signup">
-                  <Button className="w-full" variant="outline">
-                    Analyze Your Policy
-                  </Button>
-                </Link>
-              </CardContent>
-            </Card>
-
             <Card className="border-primary">
               <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle>AI Analyzer Plus</CardTitle>
-                  <span className="rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground">
-                    Popular
-                  </span>
-                </div>
-                <CardDescription>Everything in AI Analyzer + Human Review</CardDescription>
+                <CardTitle>Policy Review</CardTitle>
+                <CardDescription>A personal written review of one policy</CardDescription>
                 <div className="mt-4">
-                  <span className="text-4xl font-bold">$49</span>
-                  <span className="text-muted-foreground">/month</span>
+                  <span className="text-4xl font-bold">{reviewPrice}</span>
+                  <span className="text-muted-foreground"> per policy</span>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
                 <ul className="space-y-3">
                   {[
-                    "Everything in AI Analyzer",
-                    "Human review access included",
-                    "Priority support",
-                    "Professional insurance expert insights",
+                    "Personal review by a real insurance professional",
+                    "Written report: coverage, exclusions, gaps and recommendations",
+                    "Tailored to your property, claims history and concerns",
+                    "Delivered in 3–5 business days",
+                    "Policy and report stored in your account",
                   ].map((feature) => (
                     <li key={feature} className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-primary" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
                       <span className="text-sm">{feature}</span>
                     </li>
                   ))}
                 </ul>
-                <Link to="/signup">
+                <Link to={ctaTo}>
                   <Button className="w-full">
-                    Analyze Your Policy
+                    Get My Policy Reviewed
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>
                 </Link>
               </CardContent>
             </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>30-Minute Call</CardTitle>
+                <CardDescription>Optional add-on once your review is ready</CardDescription>
+                <div className="mt-4">
+                  <span className="text-4xl font-bold">+{callPrice}</span>
+                  <span className="text-muted-foreground"> per review</span>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <ul className="space-y-3">
+                  {[
+                    "One-on-one call with your reviewer",
+                    "Walk through the findings together",
+                    "Ask questions about your specific situation",
+                    "Decide on next steps with confidence",
+                  ].map((feature) => (
+                    <li key={feature} className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
+                      <span className="text-sm">{feature}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm text-muted-foreground">
+                  Added from your review page after it's delivered. Only pay for it if you want it.
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="bg-muted/50 py-24 scroll-mt-20">
+        <div className="container mx-auto px-4">
+          <div className="mx-auto max-w-3xl">
+            <h2 className="mb-10 text-center text-3xl font-bold tracking-tight sm:text-4xl">Common questions</h2>
+            <div className="space-y-6">
+              {FAQ.map(({ q, a }) => (
+                <div key={q}>
+                  <h3 className="mb-2 flex items-start gap-2 font-semibold">
+                    <Shield className="mt-1 h-4 w-4 shrink-0 text-primary" />
+                    {q}
+                  </h3>
+                  <p className="pl-6 text-muted-foreground">{a}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -282,18 +297,26 @@ export function Home() {
       <section className="bg-primary py-24 text-primary-foreground">
         <div className="container mx-auto px-4">
           <div className="mx-auto max-w-3xl text-center">
-            <Zap className="mx-auto mb-6 h-12 w-12" />
-            <h2 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Ready to Get Started?</h2>
+            <Lock className="mx-auto mb-6 h-12 w-12" />
+            <h2 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">
+              Ready to Know What's Really in Your Policy?
+            </h2>
             <p className="mb-8 text-lg text-primary-foreground/90">
-              Upload your first policy and see how easy it is to understand your insurance coverage
+              Upload your policy today and get a personal review from someone who knows where the problems hide.
             </p>
-            <Link to="/signup">
+            <Link to={ctaTo}>
               <Button size="lg" variant="secondary">
-                Analyze Your Policy
+                Get My Policy Reviewed — {reviewPrice}
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
             </Link>
           </div>
+        </div>
+      </section>
+
+      <section className="py-8">
+        <div className="container mx-auto max-w-3xl px-4">
+          <Disclaimer className="text-center" />
         </div>
       </section>
     </div>
