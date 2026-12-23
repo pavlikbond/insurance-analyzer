@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -18,7 +18,6 @@ const forgotPasswordSchema = z.object({
 type ForgotPasswordForm = z.infer<typeof forgotPasswordSchema>;
 
 export function ForgotPassword() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -46,13 +45,13 @@ export function ForgotPassword() {
     setIsSuccess(false);
 
     try {
-      const { error: forgetPasswordError } = await authClient.forgetPassword({
+      const { error: requestResetError } = await authClient.requestPasswordReset({
         email: data.email,
         redirectTo: `${window.location.origin}/reset-password`,
       });
 
-      if (forgetPasswordError) {
-        setError(forgetPasswordError.message || "Failed to send password reset email");
+      if (requestResetError) {
+        setError(requestResetError.message || "Failed to send password reset email");
         setIsLoading(false);
       } else {
         // Always show success to prevent email enumeration
