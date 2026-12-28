@@ -194,3 +194,124 @@ All user-supplied text must be HTML-escaped.
 3. Write a short `docs/PIVOT_SETUP.md`: env vars, running the migration, `stripe listen --forward-to
    localhost:3001/api/stripe/webhook`, setting `ADMIN_EMAILS`, test card, and the end-to-end manual test script.
 4. Update this file with final status per ticket.
+
+---
+
+# One app, working end to end — Tickets
+
+**Status of this section: APPROVED by the owner.**
+
+## Decision
+
+- **One React app.** The landing page, sign-in, dashboard and reviews all live in `src/`. The separate Astro project in
+  `site/` is removed. The server and its single-origin setup stay as they are.
+- **Why not Astro with React inside it?** It works, but everything behind sign-in would still run as the same React app
+  inside an Astro page. We would add a second framework and router to maintain, for the benefit of one page.
+- **What we give up:** the landing page is no longer static HTML, so it loads a little slower and is weaker for crawlers
+  that don't run JavaScript. T15 covers page titles and link previews. If search traffic becomes important, pre-render
+  that one page later.
+
+**Order:** T13 -> T14 -> T15 -> T16 -> T17 -> T18 -> T19 -> T20. T14 to T16 go in before PR #1 is merged.
+
+## T13 — Bug: "Continue to payment" returns 500
+
+**Status: PARTIAL (development database fixed on 2026-12-27; step 2 open)**
+
+**Why:** the database never received the T1 changes, so queries failed with `column "intake_answers" does not exist`.
+Nothing warned us, because migration 0000 is out of date and the T1 SQL has to be run by hand.
+
+**Steps**
+1. DONE: run `server/src/db/manual/0001_human_review_pivot.sql` against the development database.
+2. Replace the stale migrations with a fresh baseline that matches `schema.ts`, so `npm run db:migrate` builds a new
+   database and applies later changes. Mark the baseline as already applied on the existing database.
+
+**Acceptance:** submitting a policy opens the Stripe page; `db:migrate` on an empty database gives the same schema as
+`schema.ts`, and on the existing database it changes nothing.
+
+## T14 — Bring the landing page back into the React app
+
+**Status: DONE**
+
+**Steps**
+1. Restore `src/pages/Home.tsx` from git (`16fd7a5`) at `/`, inside `LandingLayout`. Carry over any newer wording from
+   `site/src/pages/index.astro`. Prices keep coming from `/api/pricing`.
+2. Delete `RootRedirect.tsx`.
+3. Make the main button go to `/upload` when signed in and `/signup` when signed out.
+
+**Acceptance:** `localhost:5173` shows the landing page whether signed in or out; every button on it works.
+
+## T15 — Remove the Astro site
+
+**Status: DONE (no canonical link, `og:url`, `og:image` or sitemap: they need the final domain, see the go-live checklist in `docs/DEPLOY.md`)**
+
+**Depends on:** T14
+
+**Steps**
+1. Delete `site/` and its entries in `.gitignore` and `eslint.config.js`.
+2. Remove `insurance-site` from `render.yaml`, and `PUBLIC_APP_URL` / `SITE_URL` from `docs/DEPLOY.md`.
+3. Move what is worth keeping into the app: favicon, `robots.txt`, FAQ structured data, and link-preview tags in
+   `index.html`.
+
+**Acceptance:** no references to `site/` or Astro remain; the root build passes; one web service in `render.yaml`.
+
+## T16 — Fix navigation
+
+**Status: DONE (checked in a browser against a stand-in API; real Google sign-in and a real return from Stripe are covered by T18)**
+
+**Depends on:** T14
+
+**Why:** signing out goes to `/signin`, and the logo and "Home" led back there too, so visitors could never reach the
+landing page. Signing in always lands on the dashboard, even from a link to a specific review.
+
+**Steps**
+1. Signing out goes to `/`, from both headers and the mobile menu.
+2. Logo: landing page when signed out, dashboard when signed in.
+3. Use one header with signed-in and signed-out states instead of `Header` plus `LandingHeader`.
+4. `ProtectedRoute` remembers the requested page and returns there after sign-in, including Google sign-in. Only accept
+   paths inside the app. Email links to `/reviews/:id` depend on this.
+5. Unknown URLs show a "page not found" screen instead of silently redirecting.
+
+**Acceptance:** each of these works on desktop and mobile widths: sign out; logo signed in and out; open a review link
+while signed out, then sign in; the browser Back button after sign-in and after returning from Stripe; a mistyped URL.
+
+## T17 — One command to start everything
+
+**Steps**
+1. `npm run dev` at the root starts the app and the server together, with labelled output.
+2. `npm run dev:stripe` does the same plus `stripe listen`.
+3. Update `README.md` with first-time setup and these commands.
+
+**Acceptance:** from a fresh clone, following the README leads to a working app with one terminal.
+
+## T18 — Test the whole customer journey
+
+**Depends on:** T13, T14, T16
+
+**Steps**
+1. Sign up, upload a policy, pay with `4242 4242 4242 4242`, see "Payment received" and the review in the queue.
+2. As the reviewer: write and deliver the review. As the customer: read it and buy the call.
+3. Go back from the Stripe page without paying, then pay. Try a declined card (`4000 0000 0000 0002`).
+4. Refund a review and check that it becomes cancelled.
+5. Log anything confusing or broken as a new ticket.
+
+**Acceptance:** all steps pass, with `200` for every event in `stripe listen` and the expected emails received.
+
+## T19 — Stripe before launch
+
+**Steps**
+1. Upgrade the Stripe library from 17.x to the current major version, with the payment tests passing.
+2. Switch to a restricted key (`rk_`) with only the permissions the server uses.
+
+**Acceptance:** `npm test` in `server/` passes, and T18 steps 1 to 4 pass again with the restricted key.
+
+## T20 — First deploy to Render (test mode)
+
+**Depends on:** T13 to T18, PR #1 merged
+
+**Steps**
+1. Validate `render.yaml`, create the blueprint, and have the owner review the plan and cost before approving it.
+2. Set the real URLs, create the tables, create the Stripe endpoint with the events in `docs/DEPLOY.md`, and set its
+   secret.
+3. Add the Render address to Google sign-in and to the S3 CORS rule.
+
+**Acceptance:** T18 passes on the Render URL.
