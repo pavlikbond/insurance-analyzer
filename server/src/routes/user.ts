@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { userProfiles } from "../db/schema.js";
-import { requireAuth, isAdminEmail } from "../middleware/auth.js";
+import { requireAuth } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 
@@ -32,6 +32,7 @@ async function getCurrentUser(request: FastifyRequest, reply: FastifyReply) {
       id: user.id,
       email: user.email,
       name: user.name || "",
+      role: user.role,
       subscriptionStatus: profile?.subscriptionStatus || undefined,
       subscriptionPlan: profile?.subscriptionPlan || undefined,
       createdAt: profile?.createdAt.toISOString() || new Date().toISOString(),

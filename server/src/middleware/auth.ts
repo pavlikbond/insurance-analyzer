@@ -2,11 +2,9 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import { ErrorCode } from "../types/index";
 import { sendErrorResponse } from "../utils/errors";
 import { auth } from "../utils/auth";
-import { appConfig } from "../config/index";
-
-export function isAdminEmail(email: string | undefined | null): boolean {
-  return !!email && appConfig.adminEmails.includes(email.toLowerCase());
-}
+import { eq } from "drizzle-orm";
+import { db } from "../db/index.js";
+import { user, type Role } from "../db/auth-schema.js";
 
 // Get user from Better-Auth session
 export async function authenticate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -34,11 +32,19 @@ export async function authenticate(request: FastifyRequest, reply: FastifyReply)
 
     request.log.debug(`User authenticated: ${session.user.email}`);
 
+    // Always read the role itself, never a copy from the session, so a role change applies from the next request
+    const [account] = await db.select({ role: user.role }).from(user).where(eq(user.id, session.user.id));
+    if (!account) {
+      return sendErrorResponse(reply, 401, ErrorCode.UNAUTHORIZED, "Authentication required");
+    }
+
     // Attach user to request (now properly typed via module augmentation)
     request.user = {
       id: session.user.id,
       email: session.user.email,
       name: session.user.name || undefined,
+      sessionId: session.session.id,
+      role: account.role,
     };
   } catch (error) {
     request.log.error(error, "Error authenticating user");
@@ -56,14 +62,23 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply):
   }
 }
 
-// Middleware to require an authenticated admin (reviewer). Sends 401/403 itself and leaves request.user unset on failure.
-export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+async function requireRole(request: FastifyRequest, reply: FastifyReply, roles: Role[], message: string): Promise<void> {
   await authenticate(request, reply);
   if (!request.user) {
     return;
   }
-  if (!isAdminEmail(request.user.email)) {
+  if (!roles.includes(request.user.role)) {
     request.user = undefined;
-    return sendErrorResponse(reply, 403, ErrorCode.FORBIDDEN, "Reviewer access required");
+    return sendErrorResponse(reply, 403, ErrorCode.FORBIDDEN, message);
   }
+}
+
+// Middleware to require a reviewer or an admin. Sends 401/403 itself and leaves request.user unset on failure.
+export async function requireReviewer(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  return requireRole(request, reply, ["reviewer", "admin"], "Reviewer access required");
+}
+
+// Middleware to require an admin. Sends 401/403 itself and leaves request.user unset on failure.
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  return requireRole(request, reply, ["admin"], "Admin access required");
 }

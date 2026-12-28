@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import { contracts, humanReviews } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
-import { requireAdmin } from "../middleware/auth.js";
+import { requireAdmin, requireReviewer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 import { getPolicyDownloadUrl } from "../utils/s3.js";
@@ -58,7 +58,7 @@ async function loadReview(reviewId: string) {
 /** GET /api/admin/reviews?status= — reviewer queue, earliest due date first. Unpaid reviews are hidden by default. */
 async function listQueue(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
 
     const { status } = request.query as { status?: string };
@@ -106,7 +106,7 @@ async function listQueue(request: FastifyRequest, reply: FastifyReply) {
 /** GET /api/admin/reviews/:id */
 async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -152,7 +152,7 @@ const updateSchema = z.object({
 /** PATCH /api/admin/reviews/:id — save work in progress. First save moves queued -> in_progress. */
 async function updateReview(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -184,7 +184,7 @@ async function updateReview(request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/admin/reviews/:id/ai-draft — generate a starting draft for the reviewer. Never touches `assessment`. */
 async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -213,7 +213,7 @@ async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/admin/reviews/:id/deliver — publish the assessment to the customer and email them. */
 async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -254,7 +254,7 @@ async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
 
 const refundSchema = z.object({ kind: z.enum(["review", "call"]) });
 
-/** POST /api/admin/reviews/:id/refund — refund the review fee or the call add-on through Stripe. */
+/** POST /api/admin/reviews/:id/refund — refund the review fee or the call add-on through Stripe. Admins only. */
 async function refundReview(request: FastifyRequest, reply: FastifyReply) {
   try {
     await requireAdmin(request, reply);

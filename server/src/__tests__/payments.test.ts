@@ -3,15 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { eq } from "drizzle-orm";
 import Stripe from "stripe";
 
-vi.mock("../db/index.js", async () => {
-  const { PGlite } = await import("@electric-sql/pglite");
-  const { drizzle } = await import("drizzle-orm/pglite");
-  const schema = { ...(await import("../db/schema")), ...(await import("../db/auth-schema")) };
-  const { generateDrizzleJson, generateMigration } = await import("drizzle-kit/api");
-  const client = new PGlite();
-  for (const sql of await generateMigration(generateDrizzleJson({}), generateDrizzleJson(schema))) await client.exec(sql);
-  return { db: drizzle(client, { schema }) };
-});
+vi.mock("../db/index.js", () => import("./test-db.js"));
 vi.mock("../utils/email.js", () => ({
   sendReviewReceivedEmail: vi.fn(),
   sendNewReviewAdminEmail: vi.fn(),
@@ -22,9 +14,9 @@ vi.mock("../utils/email.js", () => ({
 }));
 vi.mock("../middleware/auth.js", () => {
   const signIn = async (request: FastifyRequest) => {
-    request.user = { id: "u1", email: "customer@example.com" };
+    request.user = { id: "u1", email: "customer@example.com", sessionId: "s1", role: "admin" };
   };
-  return { requireAuth: signIn, requireAdmin: signIn };
+  return { requireAuth: signIn, requireReviewer: signIn, requireAdmin: signIn };
 });
 vi.mock("../utils/ai-analysis.js", () => ({ runPolicyAnalysis: vi.fn() }));
 

@@ -10,12 +10,14 @@ import rateLimit from "@fastify/rate-limit";
 import { appConfig } from "./config/index.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { registerRoutes } from "./routes/index.js";
+import { serializeRequest } from "./utils/log-url.js";
 
 const server = Fastify({
   // Render terminates TLS in front of us; trust X-Forwarded-* so rate limiting sees real client IPs
   trustProxy: true,
   logger: {
     level: appConfig.nodeEnv === "production" ? "info" : "debug",
+    serializers: { req: serializeRequest },
     transport:
       appConfig.nodeEnv === "development"
         ? {
@@ -87,6 +89,8 @@ async function buildServer() {
     });
   } else {
     server.log.info(`No SPA build found at ${staticDir}; serving API only`);
+    // Fastify's own handler would log the full URL, tokens included
+    server.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: "Not found" }));
   }
 
   // Error handler (must be registered last)

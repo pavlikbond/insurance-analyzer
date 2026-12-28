@@ -1,0 +1,441 @@
+// Roles, invitations and staff emails, against the real routes, middleware and better-auth handler.
+import { generateKeyPairSync, sign } from "node:crypto";
+import { Writable } from "node:stream";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import Fastify, { type FastifyInstance } from "fastify";
+import rateLimit from "@fastify/rate-limit";
+import { eq } from "drizzle-orm";
+
+vi.mock("../db/index.js", () => import("./test-db.js"));
+type Email = { to: string[]; subject: string; html: string };
+const sendEmail = vi.hoisted(() => vi.fn());
+vi.mock("resend", () => ({
+  Resend: class {
+    emails = { send: sendEmail };
+  },
+}));
+
+import { db } from "../db/index.js";
+import { account, roleChanges, session, staffInvitations, user, type Role } from "../db/auth-schema.js";
+import { registerRoutes } from "../routes/index.js";
+import { auth } from "../utils/auth.js";
+import { sendAdminAlertEmail, sendCallPurchasedEmails, sendNewReviewAdminEmail } from "../utils/email.js";
+import { serializeRequest } from "../utils/log-url.js";
+import { createInvitation } from "../utils/invitations.js";
+import { changeRole, grantAdmin } from "../utils/roles.js";
+
+const PASSWORD = "correct horse";
+const ORIGIN = "http://localhost:5173";
+const NO_ID = "00000000-0000-4000-8000-000000000000";
+
+let app: FastifyInstance;
+let logs = "";
+const adminRoutes: string[] = [];
+let ip = 0;
+
+type Session = { cookie: string; id: string; email: string };
+
+/** Each request comes from its own address unless one is given, so rate limits don't carry over between tests. */
+function call(method: "GET" | "POST" | "PATCH", url: string, as?: { cookie: string }, payload?: object, remoteAddress?: string) {
+  return app.inject({
+    method,
+    url,
+    headers: { origin: ORIGIN, ...(as && { cookie: as.cookie }) },
+    remoteAddress: remoteAddress ?? `10.0.${++ip >> 8}.${ip & 255}`,
+    ...(payload && { payload }),
+  });
+}
+
+const cookieOf = (res: { cookies: { name: string; value: string }[] }) =>
+  res.cookies.map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; ");
+
+async function signUp(email: string, role: Role = "customer", password = PASSWORD): Promise<Session> {
+  const res = await call("POST", "/api/auth/sign-up/email", undefined, { email, password, name: email.split("@")[0] });
+  expect(res.statusCode).toBe(200);
+  const id = res.json().user.id as string;
+  if (role !== "customer") await db.update(user).set({ role }).where(eq(user.id, id));
+  return { cookie: cookieOf(res), id, email };
+}
+
+const signIn = (email: string, password = PASSWORD) => call("POST", "/api/auth/sign-in/email", undefined, { email, password });
+const roleOf = async (id: string) => (await db.select().from(user).where(eq(user.id, id)))[0].role;
+const setRole = (as: Session, id: string, role: string) => call("PATCH", `/api/admin/people/${id}/role`, as, { role });
+const sentTo = () => sendEmail.mock.calls.map(([email]) => (email as Email).to);
+
+async function invite(as: Session, email: string, role = "reviewer") {
+  const res = await call("POST", "/api/admin/invitations", as, { email, role });
+  expect(res.statusCode).toBe(201);
+  const body = res.json();
+  return { id: body.invitation.id as string, token: (body.link as string).split("/invite/")[1], ...body };
+}
+const accept = (as: Session | undefined, token: string, password?: string) =>
+  call("POST", "/api/invitations/accept", as, { token, password });
+const lookup = (token: string, address?: string) => call("POST", "/api/invitations/lookup", undefined, { token }, address);
+
+beforeAll(async () => {
+  app = Fastify({
+    logger: {
+      level: "debug",
+      serializers: { req: serializeRequest },
+      stream: new Writable({ write: (chunk, _encoding, done) => ((logs += chunk), done()) }),
+    },
+  });
+  app.addHook("onRoute", ({ method, url }) => {
+    if (url.startsWith("/api/admin") && method !== "HEAD") adminRoutes.push(`${method} ${url}`);
+  });
+  await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  await registerRoutes(app);
+  app.setNotFoundHandler((_request, reply) => reply.status(404).send());
+});
+
+beforeEach(async () => {
+  logs = "";
+  sendEmail.mockReset().mockResolvedValue({ data: { id: "email" }, error: null });
+  await db.delete(staffInvitations);
+  await db.delete(roleChanges);
+  await db.delete(user);
+});
+
+describe("who can reach what", () => {
+  // [route, request body, status for a reviewer, status for an admin]
+  const ROUTES: [string, object | undefined, number, number][] = [
+    ["GET /api/admin/reviews", undefined, 200, 200],
+    ["GET /api/admin/reviews/:id", undefined, 404, 404],
+    ["PATCH /api/admin/reviews/:id", {}, 404, 404],
+    ["POST /api/admin/reviews/:id/ai-draft", undefined, 404, 404],
+    ["POST /api/admin/reviews/:id/deliver", undefined, 404, 404],
+    ["POST /api/admin/reviews/:id/refund", { kind: "review" }, 403, 404],
+    ["GET /api/admin/people", undefined, 403, 200],
+    ["PATCH /api/admin/people/:id/role", { role: "reviewer" }, 403, 404],
+    ["GET /api/admin/invitations", undefined, 403, 200],
+    ["POST /api/admin/invitations", { email: "new@example.com", role: "reviewer" }, 403, 201],
+    ["POST /api/admin/invitations/:id/replace", undefined, 403, 404],
+    ["POST /api/admin/invitations/:id/cancel", undefined, 403, 404],
+  ];
+
+  it("covers every admin route", () => {
+    expect(ROUTES.map(([route]) => route).sort()).toEqual([...adminRoutes].sort());
+  });
+
+  it.each(ROUTES)("%s", async (route, body, reviewerStatus, adminStatus) => {
+    const [method, url] = route.replace(":id", NO_ID).split(" ") as ["GET" | "POST" | "PATCH", string];
+    const status = async (as?: Session) => (await call(method, url, as, body)).statusCode;
+    expect(await status()).toBe(401);
+    expect(await status(await signUp("customer@example.com"))).toBe(403);
+    expect(await status(await signUp("reviewer@example.com", "reviewer"))).toBe(reviewerStatus);
+    expect(await status(await signUp("admin@example.com", "admin"))).toBe(adminStatus);
+  });
+
+  it("returns the role from /api/user/me", async () => {
+    const reviewer = await signUp("reviewer@example.com", "reviewer");
+    expect((await call("GET", "/api/user/me", reviewer)).json().role).toBe("reviewer");
+  });
+});
+
+describe("roles", () => {
+  it("can't be set through sign-up or a profile update", async () => {
+    const res = await call("POST", "/api/auth/sign-up/email", undefined, {
+      email: "sneaky@example.com",
+      password: PASSWORD,
+      name: "Sneaky",
+      role: "admin",
+    });
+    const id = res.json().user.id;
+    expect(await roleOf(id)).toBe("customer");
+    await call("POST", "/api/auth/update-user", { cookie: cookieOf(res) }, { name: "Renamed", role: "admin" });
+    const [row] = await db.select().from(user).where(eq(user.id, id));
+    expect(row).toMatchObject({ name: "Renamed", role: "customer" });
+  });
+
+  it("applies a revoked role to the very next request, and logs the change", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    const reviewer = await signUp("reviewer@example.com", "reviewer");
+    expect((await call("GET", "/api/admin/reviews", reviewer)).statusCode).toBe(200);
+    expect((await setRole(admin, reviewer.id, "customer")).statusCode).toBe(200);
+    expect((await call("GET", "/api/admin/reviews", reviewer)).statusCode).toBe(403);
+    expect(await db.select().from(roleChanges)).toMatchObject([
+      { userId: reviewer.id, fromRole: "reviewer", toRole: "customer", source: "admin", changedBy: admin.id },
+    ]);
+  });
+
+  it("rejects unknown roles and accounts", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    expect((await setRole(admin, admin.id, "owner")).statusCode).toBe(400);
+    expect((await setRole(admin, "nobody", "reviewer")).statusCode).toBe(404);
+  });
+
+  it("doesn't let admins change their own role, so the last one stays", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    expect((await setRole(admin, admin.id, "customer")).statusCode).toBe(409);
+    expect(await roleOf(admin.id)).toBe("admin");
+  });
+
+  it("keeps one admin when two remove each other at the same moment", async () => {
+    const a = await signUp("a@example.com", "admin");
+    const b = await signUp("b@example.com", "admin");
+    for (let round = 0; round < 10; round++) {
+      await db.update(user).set({ role: "admin" });
+      // Past the middleware, as when both requests were let in before either took effect
+      const results = await Promise.allSettled([changeRole(a.id, b.id, "customer"), changeRole(b.id, a.id, "customer")]);
+      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect((await db.select().from(user).where(eq(user.role, "admin"))).length).toBe(1);
+    }
+  });
+
+  it("doesn't let an admin who was just removed invite anyone", async () => {
+    const former = await signUp("former@example.com");
+    await expect(createInvitation(former.id, "new@example.com", "admin")).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("closes a removed admin's way back in: invitations to them and from them", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    const other = await signUp("other@example.com", "admin");
+    const fromOther = await invite(other, "accomplice@example.com", "admin");
+    await setRole(admin, other.id, "reviewer");
+    const toOther = await invite(admin, "other@example.com", "admin");
+    await setRole(admin, other.id, "customer");
+    for (const { token } of [fromOther, toOther]) {
+      expect((await lookup(token)).json().error.code).toBe("INVITATION_CANCELLED");
+    }
+  });
+
+  it("grants the first admin by command, for an existing account only", async () => {
+    const { id } = await signUp("owner@example.com");
+    expect(await grantAdmin("nobody@example.com")).toBeNull();
+    expect(await grantAdmin(" Owner@Example.com")).toBe("customer");
+    expect(await grantAdmin("owner@example.com")).toBe("admin");
+    expect(await roleOf(id)).toBe("admin");
+    expect(await db.select().from(roleChanges)).toMatchObject([{ userId: id, toRole: "admin", source: "command", changedBy: null }]);
+  });
+
+  it("searches accounts by name or email, without treating % or _ as wildcards", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    await signUp("jane_doe@example.com");
+    await signUp("janexdoe@example.com");
+    const search = async (q: string) =>
+      (await call("GET", `/api/admin/people?search=${encodeURIComponent(q)}`, admin)).json();
+    expect(await search("JANE_")).toMatchObject({ total: 1, people: [{ email: "jane_doe@example.com", role: "customer", emailVerified: false }] });
+    expect((await search("")).people[0].email).toBe("admin@example.com");
+    expect((await search("%")).total).toBe(0);
+  });
+});
+
+describe("invitations", () => {
+  let admin: Session;
+  beforeEach(async () => {
+    admin = await signUp("admin@example.com", "admin");
+  });
+
+  it("lets the invited person sign up and accept, once", async () => {
+    const { token, emailSent, link } = await invite(admin, " New.Person@Example.com ");
+    expect(emailSent).toBe(true);
+    expect(sentTo()).toEqual([["new.person@example.com"]]);
+    expect(sendEmail.mock.calls[0][0].html).toContain(link);
+    expect((await lookup(token)).json()).toEqual({ email: "new.person@example.com", role: "reviewer" });
+
+    const person = await signUp("New.Person@example.com");
+    expect((await accept(undefined, token, PASSWORD)).statusCode).toBe(401);
+    expect((await accept(person, token, PASSWORD)).json()).toEqual({ role: "reviewer" });
+    expect((await call("GET", "/api/admin/reviews", person)).statusCode).toBe(200);
+    expect(await db.select().from(roleChanges)).toMatchObject([{ userId: person.id, source: "invitation", changedBy: admin.id }]);
+
+    const again = await accept(person, token, PASSWORD);
+    expect(again.statusCode).toBe(410);
+    expect(again.json().error.code).toBe("INVITATION_USED");
+  });
+
+  it("stores only a hash of the token, and never logs it", async () => {
+    const { token } = await invite(admin, "new@example.com");
+    await lookup(token);
+    await app.inject(`/invite/${token}`);
+    await app.inject(`/signin?next=${encodeURIComponent(`/invite/${token}`)}`);
+    await app.inject(`/reset-password?token=${token}`);
+    await app.inject(`/api/auth/reset-password/${token}?callbackURL=${ORIGIN}`);
+    expect(logs).toContain("/invite/[redacted]");
+    expect(logs).not.toContain(token);
+    expect(JSON.stringify(await db.select().from(staffInvitations))).not.toContain(token);
+  });
+
+  it("refuses unknown, expired, cancelled and replaced links without saying who they were for", async () => {
+    const person = await signUp("new@example.com");
+    const check = async (token: string, status: number, code: string) => {
+      for (const res of [await lookup(token), await accept(person, token, PASSWORD)]) {
+        expect(res.statusCode).toBe(status);
+        expect(res.json().error.code).toBe(code);
+        expect(res.body).not.toContain("new@example.com");
+      }
+    };
+    await check("made-up", 404, "NOT_FOUND");
+
+    const expired = await invite(admin, "new@example.com");
+    await db.update(staffInvitations).set({ expiresAt: new Date(Date.now() - 1000) });
+    await check(expired.token, 410, "INVITATION_EXPIRED");
+
+    // Expired invitations don't block a new one; open ones do, until replaced
+    const first = await invite(admin, "new@example.com");
+    expect((await call("POST", "/api/admin/invitations", admin, { email: "NEW@example.com", role: "admin" })).statusCode).toBe(409);
+    const replaced = await call("POST", `/api/admin/invitations/${first.id}/replace`, admin);
+    expect(replaced.statusCode).toBe(201);
+    await check(first.token, 410, "INVITATION_CANCELLED");
+
+    const { invitation, link } = replaced.json();
+    expect((await call("POST", `/api/admin/invitations/${invitation.id}/cancel`, admin)).statusCode).toBe(200);
+    await check(link.split("/invite/")[1], 410, "INVITATION_CANCELLED");
+    expect(await roleOf(person.id)).toBe("customer");
+  });
+
+  it("only works for the invited email", async () => {
+    const { token } = await invite(admin, "new@example.com");
+    const other = await signUp("other@example.com");
+    const res = await accept(other, token, PASSWORD);
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe("WRONG_ACCOUNT");
+    expect(await roleOf(other.id)).toBe("customer");
+  });
+
+  it("lets only one of several simultaneous accepts through", async () => {
+    const { token } = await invite(admin, "new@example.com");
+    const person = await signUp("new@example.com");
+    const results = await Promise.all(Array.from({ length: 5 }, () => accept(person, token, PASSWORD)));
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 410, 410, 410, 410]);
+    expect(await db.select().from(roleChanges)).toHaveLength(1);
+  });
+
+  it("creates one invitation when an admin double-clicks", async () => {
+    const create = () => call("POST", "/api/admin/invitations", admin, { email: "new@example.com", role: "reviewer" });
+    expect((await Promise.all([create(), create()])).map((r) => r.statusCode).sort()).toEqual([201, 409]);
+  });
+
+  it("never lowers a role", async () => {
+    const reviewer = await signUp("reviewer@example.com", "reviewer");
+    const { token } = await invite(admin, "reviewer@example.com", "admin");
+    expect((await call("POST", "/api/admin/invitations", admin, { email: admin.email, role: "reviewer" })).statusCode).toBe(409);
+    await db.update(user).set({ role: "admin" }).where(eq(user.id, reviewer.id));
+    await db.update(staffInvitations).set({ role: "reviewer" });
+    expect((await accept(reviewer, token, PASSWORD)).statusCode).toBe(409);
+    expect(await roleOf(reviewer.id)).toBe("admin");
+  });
+
+  it("says when the email couldn't be sent, and still gives the link", async () => {
+    sendEmail.mockResolvedValue({ data: null, error: { name: "validation_error", message: "test sender" } });
+    const { emailSent, token } = await invite(admin, "new@example.com");
+    expect(emailSent).toBe(false);
+    expect((await lookup(token)).statusCode).toBe(200);
+  });
+
+  it("limits how fast links can be tried", async () => {
+    const statuses = [];
+    for (let i = 0; i < 21; i++) statuses.push((await lookup("guess", "192.0.2.1")).statusCode);
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(404));
+    expect(statuses[20]).toBe(429);
+  });
+});
+
+describe("when someone else registered the invited email first", () => {
+  const EMAIL = "invited@example.com";
+  const THEIRS = "squatter's password";
+  let token: string;
+  let squatter: Session;
+
+  beforeEach(async () => {
+    squatter = await signUp(EMAIL, "customer", THEIRS);
+    ({ token } = await invite(await signUp("admin@example.com", "admin"), EMAIL));
+    sendEmail.mockClear();
+  });
+
+  /** "Forgot password", using the link from the email that goes to the invited mailbox. */
+  async function resetPassword(newPassword: string) {
+    await call("POST", "/api/auth/request-password-reset", undefined, { email: EMAIL, redirectTo: `${ORIGIN}/reset-password` });
+    const email = sendEmail.mock.calls.at(-1)![0] as Email;
+    expect(email.to).toEqual([EMAIL]);
+    const resetToken = /\/reset-password\/([\w-]+)/.exec(email.html)![1];
+    expect((await call("POST", "/api/auth/reset-password", undefined, { token: resetToken, newPassword })).statusCode).toBe(200);
+  }
+
+  async function expectSquatterLockedOut() {
+    expect((await signIn(EMAIL, THEIRS)).statusCode).toBe(401);
+    expect((await call("GET", "/api/user/me", squatter)).statusCode).toBe(401);
+    expect(await db.select().from(session).where(eq(session.userId, squatter.id))).toHaveLength(1);
+  }
+
+  it("leaves them no password and no session once the real person accepts", async () => {
+    await resetPassword("my own password");
+    const res = await signIn(EMAIL, "my own password");
+    const person = { ...squatter, cookie: cookieOf(res) };
+    expect((await call("GET", "/api/user/me", squatter)).statusCode).toBe(200); // still in, but only as a customer
+    expect((await accept(person, token, "my own password")).statusCode).toBe(200);
+    expect((await call("GET", "/api/admin/reviews", person)).statusCode).toBe(200);
+    await expectSquatterLockedOut();
+  });
+
+  async function googleSignIn() {
+    // A token signed with our own key, which the provider is told to trust instead of Google's
+    const google = (await auth.$context).socialProviders.find((provider) => provider.id === "google")!;
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    Object.assign(google.idToken!, { jwks: () => publicKey });
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: "https://accounts.google.com", aud: "google-client", iat: now, exp: now + 600 };
+    const profile = { sub: "google-1", email: EMAIL, email_verified: true, name: "Real Person" };
+    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const unsigned = `${encode({ alg: "RS256", kid: "k" })}.${encode({ ...claims, ...profile })}`;
+    const token = `${unsigned}.${sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url")}`;
+    return call("POST", "/api/auth/sign-in/social", undefined, { provider: "google", idToken: { token } });
+  }
+
+  it("doesn't link Google to their unverified account", async () => {
+    expect((await googleSignIn()).statusCode).toBe(401);
+    expect(await db.select().from(account).where(eq(account.userId, squatter.id))).toMatchObject([{ providerId: "credential" }]);
+  });
+
+  it("doesn't accept through Google while their password is still on the account", async () => {
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, squatter.id)); // so that Google links to it
+    const res = await googleSignIn();
+    expect(res.statusCode).toBe(200);
+    const person = { ...squatter, cookie: cookieOf(res) };
+
+    const code = async (password?: string) => (await accept(person, token, password)).json().error?.code;
+    expect(await code()).toBe("PASSWORD_REQUIRED");
+    expect(await code("a guess")).toBe("PASSWORD_INCORRECT");
+    expect(await roleOf(squatter.id)).toBe("customer");
+
+    await resetPassword("my own password");
+    expect((await accept(person, token, "my own password")).statusCode).toBe(200);
+    await expectSquatterLockedOut();
+  });
+
+  it("asks for no password when the account only uses Google", async () => {
+    await db.delete(user).where(eq(user.id, squatter.id));
+    const res = await googleSignIn();
+    const person = { cookie: cookieOf(res), id: res.json().user.id, email: EMAIL };
+    expect((await accept(person, token)).json()).toEqual({ role: "reviewer" });
+  });
+});
+
+describe("staff emails", () => {
+  const ctx = { reviewId: "r1", policyName: "p.pdf", customerEmail: "customer@example.com" };
+
+  beforeEach(async () => {
+    for (const [name, role] of [["admin", "admin"], ["reviewer", "reviewer"], ["former", "customer"]] as const) {
+      await db.insert(user).values({ id: name, name, email: `${name}@example.com`, role });
+    }
+  });
+
+  it("sends reviews and calls to reviewers and admins, one email each", async () => {
+    await sendNewReviewAdminEmail({ ...ctx, dueAt: new Date() });
+    expect(sentTo().sort()).toEqual([["admin@example.com"], ["reviewer@example.com"]]);
+    sendEmail.mockClear();
+    await sendCallPurchasedEmails(ctx);
+    expect(sentTo().sort()).toEqual([["admin@example.com"], ["customer@example.com"], ["reviewer@example.com"]]);
+  });
+
+  it("sends payment problems to admins only", async () => {
+    await sendAdminAlertEmail("Dispute", "Look at this");
+    expect(sentTo()).toEqual([["admin@example.com"]]);
+  });
+
+  it("still reaches the others when one email fails", async () => {
+    sendEmail.mockResolvedValueOnce({ data: null, error: { name: "validation_error", message: "test sender" } });
+    await sendNewReviewAdminEmail({ ...ctx, dueAt: new Date() });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
+});

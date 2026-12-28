@@ -5,6 +5,8 @@ import { userRoutes } from "./user";
 import { analysesRoutes } from "./analyses";
 import { reviewsRoutes } from "./reviews";
 import { adminReviewsRoutes } from "./admin-reviews";
+import { adminPeopleRoutes } from "./admin-people";
+import { invitationsRoutes } from "./invitations";
 import { stripeWebhookRoutes } from "./stripe-webhook";
 
 export async function registerRoutes(fastify: FastifyInstance) {
@@ -25,6 +27,10 @@ export async function registerRoutes(fastify: FastifyInstance) {
 
   // Reviewer / admin dashboard API
   await fastify.register(adminReviewsRoutes);
+
+  // People, roles and invitations (admins), and accepting an invitation
+  await fastify.register(adminPeopleRoutes);
+  await fastify.register(invitationsRoutes);
 
   // Stripe webhook (encapsulated: it needs the raw request body for signature verification)
   await fastify.register(stripeWebhookRoutes);
