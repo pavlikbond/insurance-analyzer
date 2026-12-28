@@ -65,14 +65,3 @@ services:
         value: 10000
       - key: REVIEW_TURNAROUND_DAYS
         value: 5
-
-  # Marketing site (Astro, static). Added in ticket D9/D10.
-  - type: web
-    name: insurance-site
-    runtime: static
-    rootDir: site
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    envVars:
-      - key: PUBLIC_APP_URL
-        sync: false

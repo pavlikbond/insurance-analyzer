@@ -1,9 +1,8 @@
 # Deploying to Render (preprod)
 
-Architecture: two Render services plus Postgres, defined in `render.yaml`.
+Architecture: one Render web service plus Postgres, defined in `render.yaml`.
 
-- `insurance-app` (web service): the Fastify API **and** the built React app on one origin.
-- `insurance-site` (static): the Astro marketing site in `site/`. Its buttons link to the app.
+- `insurance-app` (web service): the Fastify API **and** the built React app (landing page included) on one origin.
 - `insurance-db`: Render Postgres.
 
 Preprod runs on the `*.onrender.com` URLs with Stripe **test** keys. No custom domain is needed yet.
@@ -12,8 +11,6 @@ Preprod runs on the `*.onrender.com` URLs with Stripe **test** keys. No custom d
 1. Render dashboard > New > Blueprint > pick this repo. Fill the prompted values (see the env table).
 2. After the first deploy, copy the app URL (`https://insurance-app-xxxx.onrender.com`) and set
    `FRONTEND_ORIGIN` and `BETTER_AUTH_URL` to it on `insurance-app`, then redeploy.
-3. On `insurance-site` set `PUBLIC_APP_URL` to the same app URL and `SITE_URL` to the site's own URL.
-   Optional: `PUBLIC_REVIEW_PRICE_CENTS`, `PUBLIC_CALL_PRICE_CENTS`, `PUBLIC_TURNAROUND_TEXT` (keep in line with the app).
 
 The server refuses to start in production without `STRIPE_WEBHOOK_SECRET`, `ADMIN_EMAILS`, `FRONTEND_ORIGIN` and
 `BETTER_AUTH_URL`, so set those four before the first successful boot.
@@ -74,9 +71,9 @@ does not create a second payment or second email.
 - Render builds with `npm ci --include=dev` because TypeScript, Vite and esbuild are dev dependencies.
 
 ## Go-live checklist (later)
-1. Buy the domain; point `app.` at `insurance-app` and the root at `insurance-site`; update `FRONTEND_ORIGIN`,
-   `BETTER_AUTH_URL`, `PUBLIC_APP_URL`, `SITE_URL`, the S3 CORS origin and the Google redirect URI.
+1. Buy the domain and point it at `insurance-app`; update `FRONTEND_ORIGIN`, `BETTER_AUTH_URL`, the S3 CORS origin
+   and the Google redirect URI. Add `og:url`, `og:image` and a canonical link to `index.html`.
 2. Verify the domain in Resend; change the sender in `server/src/utils/email.ts` from `onboarding@resend.dev`.
 3. Stripe live mode: live secret key, a new live webhook endpoint with the same events, its new signing secret.
-4. Replace the placeholder disclaimer (`src/components/Disclaimer.tsx` and `site/src/layouts/Base.astro`).
+4. Replace the placeholder disclaimer (`src/components/Disclaimer.tsx`).
 5. Delete test users and test reviews.
