@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { queryClient } from "@/lib/queryClient";
@@ -7,11 +7,13 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { LandingLayout } from "@/components/layout/LandingLayout";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { GuestRoute } from "@/components/GuestRoute";
+import { ScrollManager } from "@/components/ScrollManager";
+import { Home } from "@/pages/Home";
+import { NotFound } from "@/pages/NotFound";
 import { SignIn } from "@/pages/auth/SignIn";
 import { SignUp } from "@/pages/auth/SignUp";
 import { ForgotPassword } from "@/pages/auth/ForgotPassword";
 import { ResetPassword } from "@/pages/auth/ResetPassword";
-import { RootRedirect } from "@/components/RootRedirect";
 import { Dashboard } from "@/pages/Dashboard";
 import { Policies } from "@/pages/Policies";
 import { PolicyDetail } from "@/pages/PolicyDetail";
@@ -30,10 +32,15 @@ function App() {
       <ReactQueryDevtools />
       <AuthProvider>
         <BrowserRouter>
+          <ScrollManager />
           <Routes>
-            <Route path="/" element={<RootRedirect />} />
+            {/* Public pages - same for signed-in and signed-out visitors */}
+            <Route element={<LandingLayout />}>
+              <Route path="/" element={<Home />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
 
-            {/* Auth pages - use AppLayout with Header, redirect if already authenticated */}
+            {/* Auth pages - redirect if already authenticated */}
             <Route
               element={
                 <GuestRoute>
@@ -79,8 +86,6 @@ function App() {
               />
               <Route path="/settings" element={<Settings />} />
             </Route>
-
-            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <Toaster />
         </BrowserRouter>

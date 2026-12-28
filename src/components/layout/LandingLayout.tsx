@@ -1,10 +1,10 @@
 import { Outlet } from "react-router-dom";
-import { LandingHeader } from "./LandingHeader";
+import { Header } from "./Header";
 
 export function LandingLayout() {
   return (
     <div className="min-h-screen">
-      <LandingHeader />
+      <Header />
       <Outlet />
     </div>
   );
