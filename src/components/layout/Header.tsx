@@ -26,6 +26,10 @@ const mobileNavLink = "block px-4 py-2 rounded-md hover:bg-accent transition-col
 const mobileNavLinkPrimary =
   "block px-4 py-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer";
 
+// Extra pages for reviewers and admins
+const REVIEWER_LINKS = [{ to: "/admin/reviews", label: "Reviewer" }];
+const ADMIN_LINKS = [...REVIEWER_LINKS, { to: "/admin/people", label: "People" }];
+
 // Landing page sections, shown to signed-out visitors
 const SECTION_LINKS = [
   { to: "/#how-it-works", label: "How it works" },
@@ -36,7 +40,8 @@ const SECTION_LINKS = [
 export function Header() {
   const { user: authUser, isAuthenticated, isLoading } = useAuth();
   const { data: profile } = useUser();
-  const user = { ...authUser, isAdmin: isAuthenticated && !!profile?.isAdmin };
+  const user = authUser;
+  const staffLinks = profile?.role === "admin" ? ADMIN_LINKS : profile?.role === "reviewer" ? REVIEWER_LINKS : [];
   const navigate = useNavigate();
   const location = useLocation();
   const returnPath = useReturnPath();
@@ -70,7 +75,7 @@ export function Header() {
           {isLoading ? null : isAuthenticated ? (
             <>
               {/* Desktop Navigation */}
-              <nav className="hidden md:flex items-center gap-4">
+              <nav className="hidden md:flex items-center gap-1 lg:gap-4">
                 <Link
                   to="/dashboard"
                   className={cn(
@@ -95,14 +100,15 @@ export function Header() {
                 >
                   Reviews
                 </Link>
-                {user?.isAdmin && (
+                {staffLinks.map(({ to, label }) => (
                   <Link
-                    to="/admin"
-                    className={cn(navLinkGhost, isActive("/admin") && "bg-accent text-accent-foreground font-semibold")}
+                    key={to}
+                    to={to}
+                    className={cn(navLinkGhost, isActive(to) && "bg-accent text-accent-foreground font-semibold")}
                   >
-                    Reviewer
+                    {label}
                   </Link>
-                )}
+                ))}
 
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -215,18 +221,16 @@ export function Header() {
                 >
                   Reviews
                 </Link>
-                {user?.isAdmin && (
+                {staffLinks.map(({ to, label }) => (
                   <Link
-                    to="/admin"
+                    key={to}
+                    to={to}
                     onClick={closeMobileMenu}
-                    className={cn(
-                      mobileNavLink,
-                      isActive("/admin") && "bg-accent text-accent-foreground font-semibold"
-                    )}
+                    className={cn(mobileNavLink, isActive(to) && "bg-accent text-accent-foreground font-semibold")}
                   >
-                    Reviewer
+                    {label}
                   </Link>
-                )}
+                ))}
                 <div className="border-t pt-2 mt-2">
                   <Link
                     to="/settings"

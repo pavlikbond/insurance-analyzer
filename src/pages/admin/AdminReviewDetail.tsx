@@ -8,6 +8,7 @@ import {
   useAdminReview,
   useAdminSaveReview,
 } from "@/hooks/useReviews";
+import { useUser } from "@/hooks/useUser";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,7 +29,9 @@ import { cn } from "@/lib/utils";
 
 export function AdminReviewDetail() {
   const { id = "" } = useParams<{ id: string }>();
-  const { data: review, isLoading } = useAdminReview(id);
+  const { data: review, isLoading, error } = useAdminReview(id);
+  const { data: user } = useUser();
+  const canRefund = user?.role === "admin";
   const save = useAdminSaveReview(id);
   const aiDraft = useAdminAiDraft(id);
   const deliver = useAdminDeliver(id);
@@ -64,8 +67,8 @@ export function AdminReviewDetail() {
   if (!review) {
     return (
       <div className="py-8 text-center">
-        <p className="mb-4 text-muted-foreground">Review not found</p>
-        <Link to="/admin" className={cn(buttonVariants({ variant: "outline" }))}>
+        <p className="mb-4 text-muted-foreground">{error?.message ?? "Review not found"}</p>
+        <Link to="/admin/reviews" className={cn(buttonVariants({ variant: "outline" }))}>
           Back to queue
         </Link>
       </div>
@@ -118,7 +121,7 @@ export function AdminReviewDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to="/admin" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
+      <Link to="/admin/reviews" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
         <ArrowLeft className="mr-2 h-4 w-4" />
         Queue
       </Link>
@@ -249,12 +252,12 @@ export function AdminReviewDetail() {
                     Deliver to customer
                   </Button>
                 )}
-                {review.paidAt && review.status !== "cancelled" && (
+                {canRefund && review.paidAt && review.status !== "cancelled" && (
                   <Button variant="outline" onClick={() => handleRefund("review")} disabled={refund.isPending}>
                     Refund review fee
                   </Button>
                 )}
-                {review.callPaidAt && (
+                {canRefund && review.callPaidAt && (
                   <Button variant="outline" onClick={() => handleRefund("call")} disabled={refund.isPending}>
                     Refund call add-on
                   </Button>

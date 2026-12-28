@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signUp, authClient } from "@/lib/auth-client";
@@ -17,6 +17,7 @@ import type { z } from "zod";
 type SignUpForm = z.infer<typeof signUpSchema>;
 
 export function SignUp() {
+  const { state } = useLocation();
   const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -27,7 +28,7 @@ export function SignUp() {
     resolver: zodResolver(signUpSchema),
     defaultValues: {
       name: "",
-      email: "",
+      email: state?.email ?? "", // filled in by an invitation
       password: "",
     },
   });
@@ -74,6 +75,7 @@ export function SignUp() {
       await authClient.signIn.social({
         provider: "google",
         callbackURL,
+        errorCallbackURL: `${window.location.origin}${withReturnPath("/signin", returnPath)}`,
       });
       // Better Auth will handle the redirect automatically
     } catch (err) {
@@ -205,7 +207,7 @@ export function SignUp() {
 
           <div className="mt-4 text-center text-sm">
             <span className="text-muted-foreground">Already have an account? </span>
-            <Link to={withReturnPath("/signin", returnPath)} className="text-primary hover:underline">
+            <Link to={withReturnPath("/signin", returnPath)} state={state} className="text-primary hover:underline">
               Sign in
             </Link>
           </div>

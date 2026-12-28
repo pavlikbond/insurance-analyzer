@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -23,6 +23,7 @@ type SignInForm = z.infer<typeof signInSchema>;
 export function SignIn() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { state } = useLocation();
   const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -39,10 +40,21 @@ export function SignIn() {
     }
   }, [searchParams, navigate, returnPath]);
 
+  // Google sign-in comes back here when it fails. An existing account is only linked once its email is verified.
+  useEffect(() => {
+    const googleError = searchParams.get("error");
+    if (!googleError) return;
+    setError(
+      /account.not.linked/.test(googleError)
+        ? "An account with this email already exists. Sign in with its password. If you don't know it, use “Forgot password?” to set your own."
+        : "Google sign-in didn't work. Please try again, or use your email and password."
+    );
+  }, [searchParams]);
+
   const form = useForm<SignInForm>({
     resolver: zodResolver(signInSchema),
     defaultValues: {
-      email: "",
+      email: state?.email ?? "", // filled in by an invitation
       password: "",
     },
   });
@@ -89,6 +101,7 @@ export function SignIn() {
         {
           provider: "google",
           callbackURL,
+          errorCallbackURL: `${window.location.origin}${withReturnPath("/signin", returnPath)}`,
         },
         {
           onError: (err) => {
@@ -225,7 +238,7 @@ export function SignIn() {
 
           <div className="mt-4 text-center text-sm">
             <span className="text-muted-foreground">Don't have an account? </span>
-            <Link to={withReturnPath("/signup", returnPath)} className="text-primary hover:underline">
+            <Link to={withReturnPath("/signup", returnPath)} state={state} className="text-primary hover:underline">
               Sign up
             </Link>
           </div>

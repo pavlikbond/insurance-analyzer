@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { queryClient } from "@/lib/queryClient";
@@ -9,6 +9,7 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { GuestRoute } from "@/components/GuestRoute";
 import { ScrollManager } from "@/components/ScrollManager";
 import { Home } from "@/pages/Home";
+import { Invite } from "@/pages/Invite";
 import { NotFound } from "@/pages/NotFound";
 import { SignIn } from "@/pages/auth/SignIn";
 import { SignUp } from "@/pages/auth/SignUp";
@@ -22,6 +23,7 @@ import { Reviews } from "@/pages/Reviews";
 import { ReviewDetail } from "@/pages/ReviewDetail";
 import { AdminQueue } from "@/pages/admin/AdminQueue";
 import { AdminReviewDetail } from "@/pages/admin/AdminReviewDetail";
+import { AdminPeople } from "@/pages/admin/AdminPeople";
 import { AdminRoute } from "@/components/AdminRoute";
 import { Settings } from "@/pages/Settings";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
@@ -37,6 +39,7 @@ function App() {
             {/* Public pages - same for signed-in and signed-out visitors */}
             <Route element={<LandingLayout />}>
               <Route path="/" element={<Home />} />
+              <Route path="/invite/:token?" element={<Invite />} />
               <Route path="*" element={<NotFound />} />
             </Route>
 
@@ -68,8 +71,9 @@ function App() {
               <Route path="/upload" element={<Upload />} />
               <Route path="/reviews" element={<Reviews />} />
               <Route path="/reviews/:id" element={<ReviewDetail />} />
+              <Route path="/admin" element={<Navigate to="/admin/reviews" replace />} />
               <Route
-                path="/admin"
+                path="/admin/reviews"
                 element={
                   <AdminRoute>
                     <AdminQueue />
@@ -81,6 +85,14 @@ function App() {
                 element={
                   <AdminRoute>
                     <AdminReviewDetail />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/people"
+                element={
+                  <AdminRoute adminOnly>
+                    <AdminPeople />
                   </AdminRoute>
                 }
               />
