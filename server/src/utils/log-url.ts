@@ -1,4 +1,5 @@
 import type { FastifyRequest } from "fastify";
+import { clientIp } from "./client-ip.js";
 
 /** Removes invitation and password-reset tokens from a URL, also when it is nested in another URL's parameters. */
 export function redactUrl(url: string): string {
@@ -13,7 +14,7 @@ export function serializeRequest(request: FastifyRequest) {
     method: request.method,
     url: redactUrl(request.url),
     host: request.host,
-    remoteAddress: request.ip,
+    remoteAddress: clientIp(request),
     remotePort: request.socket?.remotePort,
   };
 }

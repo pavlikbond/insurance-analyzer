@@ -313,6 +313,7 @@ while signed out, then sign in; the browser Back button after sign-in and after 
 2. Set the real URLs, create the tables, create the Stripe endpoint with the events in `docs/DEPLOY.md`, and set its
    secret.
 3. Add the Render address to Google sign-in and to the S3 CORS rule.
+4. Check in the logs that requests show the visitor's own address (T27), and that a faked `X-Forwarded-For` doesn't change it.
 
 **Acceptance:** T18 passes on the Render URL.
 
@@ -405,3 +406,32 @@ while signed out, then sign in; the browser Back button after sign-in and after 
 3. Revoking, own role, last admin, setting a role through sign-up or profile update, and email recipients.
 
 **Acceptance:** `npm test` in `server/` passes, including the existing payment tests.
+
+---
+
+# Before the first deploy — Tickets
+
+## T26 — Due dates count business days
+
+**Status: DONE**
+
+**Why:** the site promises 3–5 business days, but the due date was 5 calendar days after payment.
+
+**Steps**
+1. Count business days in US Eastern time, skipping weekends and US federal holidays (including observed days). Reviews
+   are due at 5 pm Eastern. The day of payment isn't counted.
+
+**Acceptance:** a payment on Sunday 27 December 2026 is due Monday 4 January 2027. Existing reviews keep their date.
+
+## T27 — Rate limits can't be dodged with a fake address
+
+**Status: DONE (one check left for the first deploy, see T20)**
+
+**Why:** the server believed the address in `X-Forwarded-For`, which any caller can set, so every limit, including the
+one on sign-in attempts, could be avoided.
+
+**Steps**
+1. On Render, use `CF-Connecting-IP`, which is overwritten on every public request. Elsewhere, use the connection itself.
+2. Use that address for API limits, sign-in limits, stored sessions and logs.
+
+**Acceptance:** faking the header doesn't reset a limit, and one visitor's limit doesn't affect another.

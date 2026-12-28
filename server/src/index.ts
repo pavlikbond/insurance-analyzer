@@ -10,11 +10,11 @@ import rateLimit from "@fastify/rate-limit";
 import { appConfig } from "./config/index.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { registerRoutes } from "./routes/index.js";
+import { clientIp, trustProxy } from "./utils/client-ip.js";
 import { serializeRequest } from "./utils/log-url.js";
 
 const server = Fastify({
-  // Render terminates TLS in front of us; trust X-Forwarded-* so rate limiting sees real client IPs
-  trustProxy: true,
+  trustProxy: trustProxy(),
   logger: {
     level: appConfig.nodeEnv === "production" ? "info" : "debug",
     serializers: { req: serializeRequest },
@@ -56,6 +56,7 @@ async function buildServer() {
   await server.register(rateLimit, {
     max: 100,
     timeWindow: "1 minute",
+    keyGenerator: clientIp,
     // Only rate limit the API, not static assets
     allowList: (request) => !request.url.startsWith("/api"),
   });
