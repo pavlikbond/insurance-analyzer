@@ -285,7 +285,7 @@ while signed out, then sign in; the browser Back button after sign-in and after 
 
 ## T18 — Test the whole customer journey
 
-**Depends on:** T13, T14, T16
+**Depends on:** T13, T14, T16, T21 to T25
 
 **Steps**
 1. Sign up, upload a policy, pay with `4242 4242 4242 4242`, see "Payment received" and the review in the queue.
@@ -306,7 +306,7 @@ while signed out, then sign in; the browser Back button after sign-in and after 
 
 ## T20 — First deploy to Render (test mode)
 
-**Depends on:** T13 to T18, PR #1 merged
+**Depends on:** T13 to T18, T21 to T25, PR #1 merged
 
 **Steps**
 1. Validate `render.yaml`, create the blueprint, and have the owner review the plan and cost before approving it.
@@ -315,3 +315,93 @@ while signed out, then sign in; the browser Back button after sign-in and after 
 3. Add the Render address to Google sign-in and to the S3 CORS rule.
 
 **Acceptance:** T18 passes on the Render URL.
+
+---
+
+# Admins, reviewers and invitations — Tickets
+
+**Status of this section: APPROVED by the owner.**
+
+## Decision
+
+- **Roles:** customer (default), reviewer, admin. Admins can do everything reviewers can. Reviewers see the whole queue,
+  write and deliver reviews. Only admins refund and manage people.
+- **Invitations, not temporary passwords:** an admin enters an email and gets a link. The person signs up or in with their
+  own password or Google and accepts. Links work once, only for that email, and expire after 7 days.
+- **First admin:** a command run in `server/`. `ADMIN_EMAILS` is removed: sign-up doesn't verify emails, so anyone could
+  register a listed address and get in.
+- **Out of scope:** assigning reviews to one reviewer, and reviewer bios or photos shown to customers.
+
+**Order:** T21 -> T22 -> T23 -> T24 -> T25, all before T18 and T20.
+
+## T21 — Roles
+
+**Status: DONE (the owner still has to run `admin:grant` for their own account)**
+
+**Steps**
+1. Add `role` to the user table (default `customer`), a role-change log, and an invitations table, as an idempotent,
+   add-only SQL file in `server/src/db/manual/`. A client can never set its own role through sign-up or profile updates.
+2. Replace `requireAdmin` with checks for "reviewer or admin" and "admin only", reading the role from the database on
+   every request. Refunds become admin only.
+3. Return the role from `GET /api/user/me`. Today it omits `isAdmin`, so the Reviewer menu can never appear.
+4. Add `npm run admin:grant -- <email>` for an existing account. It logs the change.
+5. Remove `ADMIN_EMAILS` from the code, `render.yaml`, `.env.example` and the docs, and document the command.
+
+**Acceptance:** each role reaches exactly the routes it should; a revoked reviewer is refused on their next request.
+
+## T22 — People and invitations API
+
+**Status: DONE**
+
+**Depends on:** T21
+
+**Steps**
+1. Admin only: list and search accounts, change a role, list invitations, invite, replace and cancel an invitation.
+2. Invitee: look up an invitation by token, and accept it while signed in with the invited email.
+3. Store only a hash of the token. Accepting is atomic, so a link can't be used twice.
+4. Admins can't change their own role, and the last admin can't be removed, including by simultaneous requests.
+5. Someone who registered the invited email beforehand must not keep access to the account once it becomes a reviewer.
+
+**Acceptance:** all of the above enforced by the server, with clear error messages.
+
+## T23 — Admin pages
+
+**Status: DONE (checked in a browser against a throwaway database; real Google sign-in is covered by T18)**
+
+**Depends on:** T22
+
+**Steps**
+1. `/admin/reviews` is the queue; `/admin` redirects there.
+2. `/admin/people` (admins only): accounts with search and role changes, invitations with copy link, replace and cancel.
+   Confirm before changing a role, and warn when the account's email is unverified.
+3. `/invite/:token`: explains the invitation, leads through sign-up or sign-in and back, then accepts. Handles expired,
+   used, cancelled and wrong-account cases.
+4. Menus and buttons match the role; reviewers don't see refund buttons.
+
+**Acceptance:** the whole invite journey works at desktop and mobile widths.
+
+## T24 — Emails
+
+**Status: DONE (checked with a stand-in for Resend; no real email was sent)**
+
+**Depends on:** T21
+
+**Steps**
+1. New reviews and call purchases go to reviewers and admins. Refunds, disputes and payment problems go to admins only.
+2. Add the invitation email. If sending fails, say so and offer the link to copy: Resend's test sender only delivers to
+   the account owner until a domain is verified.
+
+**Acceptance:** recipients come from current roles in the database; recipients don't see each other's addresses.
+
+## T25 — Tests
+
+**Status: DONE**
+
+**Depends on:** T21 to T24
+
+**Steps**
+1. Every admin route against signed-out, customer, reviewer and admin.
+2. Invitations: accept, expired, reused, cancelled, replaced, wrong email, simultaneous accepts.
+3. Revoking, own role, last admin, setting a role through sign-up or profile update, and email recipients.
+
+**Acceptance:** `npm test` in `server/` passes, including the existing payment tests.

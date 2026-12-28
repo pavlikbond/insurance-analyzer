@@ -12,8 +12,8 @@ Preprod runs on the `*.onrender.com` URLs with Stripe **test** keys. No custom d
 2. After the first deploy, copy the app URL (`https://insurance-app-xxxx.onrender.com`) and set
    `FRONTEND_ORIGIN` and `BETTER_AUTH_URL` to it on `insurance-app`, then redeploy.
 
-The server refuses to start in production without `STRIPE_WEBHOOK_SECRET`, `ADMIN_EMAILS`, `FRONTEND_ORIGIN` and
-`BETTER_AUTH_URL`, so set those four before the first successful boot.
+The server refuses to start in production without `STRIPE_WEBHOOK_SECRET`, `FRONTEND_ORIGIN` and
+`BETTER_AUTH_URL`, so set those three before the first successful boot.
 
 ## 2. Database
 Render Postgres > Connections: copy the **External** database URL, then from `server/` on your machine:
@@ -22,6 +22,14 @@ Render Postgres > Connections: copy the **External** database URL, then from `se
 
 `db:push` builds the tables straight from `schema.ts` (the saved migration `0000` is stale, so don't use `db:migrate`).
 This is a one-off for a fresh database. Do not point it at a database with real data without reading the diff it prints.
+
+### First admin
+Sign up in the deployed app with your own email, then in Render > `insurance-app` > Shell:
+
+    cd server && npm run admin:grant -- you@example.com
+
+Reload the app: **Reviewer** and **People** appear in the menu. Invite everyone else from **People**. The command only
+works for an existing account. Sign-up doesn't verify emails, so make sure the account is the one you just created.
 
 ## 3. S3 (AWS CLI)
 Logged in with the AWS CLI:
@@ -39,8 +47,8 @@ paste into Render. The access key is shown once.
    `charge.dispute.created`.
 3. Copy the endpoint's signing secret into `STRIPE_WEBHOOK_SECRET` and redeploy.
 
-What each event does:
-- completed / async_payment_succeeded: marks the review paid (queued) or the call paid, emails the customer and you.
+What each event does ("emails you" means every admin):
+- completed / async_payment_succeeded: marks the review paid (queued) or the call paid, emails the customer, reviewers and admins.
 - A payment that buys nothing (a duplicate, a cancelled review, a wrong amount) is recorded and emails you to refund it.
 - async_payment_failed: emails the customer to pay again; the review stays "pending".
 - expired: logged only; the review stays "pending" and the customer can pay again.
@@ -49,13 +57,13 @@ What each event does:
 - refund.failed: marks the payment as not refunded and emails you.
 - charge.dispute.created: emails you. Respond to the dispute in the Stripe dashboard.
 
-You can also refund from the reviewer page (buttons "Refund review fee" / "Refund call add-on").
+Admins can also refund from the reviewer page (buttons "Refund review fee" / "Refund call add-on").
 
 ## 5. Other env vars
-- `ADMIN_EMAILS`: your email, comma-separated for more people.
 - `OPENAI_API_KEY`: used only for the admin "Generate AI draft" button.
 - `RESEND_API_KEY`: until a domain is verified, mail comes from `onboarding@resend.dev` and Resend only delivers
-  to the account owner's address. Use that address for `ADMIN_EMAILS` and your test customer.
+  to the account owner's address. Use that address for your admin account and your test customer. Invitations to anyone
+  else won't arrive: copy the link from the People page instead. "Forgot password?" emails won't arrive either.
 - Google sign-in: add `<app url>/api/auth/callback/google` as an authorized redirect URI, set `GOOGLE_CLIENT_ID/SECRET`.
 - `CALL_BOOKING_URL`: e.g. a Calendly link, shown after a customer buys the call.
 
