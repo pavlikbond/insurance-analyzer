@@ -307,6 +307,19 @@ export async function sendReviewReceivedEmail(ctx: ReviewEmailContext & { dueAt:
   await sendEmailSafely([ctx.customerEmail], "We've received your policy for review", html, "review received email");
 }
 
+/** Customer: a delayed payment (e.g. a bank debit) didn't go through. */
+export async function sendPaymentFailedEmail(ctx: ReviewEmailContext): Promise<void> {
+  const name = escapeHtml(ctx.customerName || "there");
+  const html = renderEmailLayout(
+    "Your payment didn't go through",
+    `<p style="margin-top: 0;">Hi ${name},</p>
+     <p>The payment for <strong>${escapeHtml(ctx.policyName)}</strong> was not completed by your bank or payment
+     provider. Everything you sent us is saved, and you can pay again from your review page.</p>`,
+    { label: "Try again", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely([ctx.customerEmail], "Your payment didn't go through", html, "payment failed email");
+}
+
 /** Admin/reviewer: a new paid review is waiting. */
 export async function sendNewReviewAdminEmail(
   ctx: ReviewEmailContext & { dueAt: Date; phone?: string | null }
@@ -364,4 +377,14 @@ export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookin
     { label: "Open review", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
   );
   await sendEmailSafely(appConfig.adminEmails, `Call purchased: ${ctx.policyName}`, adminHtml, "call purchased admin email");
+}
+
+/** Internal alert to the reviewer(s): refunds, disputes and other things that need a human to look. */
+export async function sendAdminAlertEmail(subject: string, message: string, reviewId?: string): Promise<void> {
+  const html = renderEmailLayout(
+    subject,
+    `<p style="margin-top: 0;">${escapeHtml(message)}</p>`,
+    reviewId ? { label: "Open in reviewer dashboard", url: `${frontendOrigin}/admin/reviews/${reviewId}` } : undefined
+  );
+  await sendEmailSafely(appConfig.adminEmails, subject, html, "admin alert email");
 }

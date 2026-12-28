@@ -1,7 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import type Stripe from "stripe";
 import { appConfig } from "../config/index.js";
-import { stripe, fulfillCheckoutSession } from "../utils/stripe.js";
+import {
+  stripe,
+  syncCheckoutSession,
+  handleAsyncPaymentFailed,
+  syncRefunds,
+  handleRefundFailed,
+  alertDispute,
+} from "../utils/stripe.js";
 
 /**
  * POST /api/stripe/webhook
@@ -29,13 +36,51 @@ export async function stripeWebhookRoutes(fastify: FastifyInstance) {
     }
 
     try {
-      if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const result = await fulfillCheckoutSession(session);
-        request.log.info({ sessionId: session.id, ...result }, "Processed Stripe checkout session");
+      switch (event.type) {
+        // Events can be late, duplicated or out of order, so handlers read the current object from Stripe by id.
+        case "checkout.session.completed":
+        case "checkout.session.async_payment_succeeded": {
+          const sessionId = event.data.object.id;
+          const result = await syncCheckoutSession(sessionId);
+          request.log.info({ sessionId, ...result }, "Processed Stripe checkout session");
+          break;
+        }
+        case "checkout.session.async_payment_failed": {
+          const sessionId = event.data.object.id;
+          const result = await handleAsyncPaymentFailed(sessionId);
+          request.log.info({ sessionId, ...result }, "Checkout payment failed");
+          break;
+        }
+        case "checkout.session.expired": {
+          // Nothing to undo: the review stays "pending" and the customer can start a new checkout from their dashboard.
+          request.log.info({ sessionId: event.data.object.id }, "Checkout session expired");
+          break;
+        }
+        case "charge.refunded":
+        case "refund.updated": {
+          const ref = event.data.object.payment_intent;
+          const paymentIntentId = typeof ref === "string" ? ref : ref?.id;
+          if (paymentIntentId) {
+            const result = await syncRefunds(paymentIntentId);
+            request.log.info({ paymentIntentId, ...result }, "Processed Stripe refund");
+          }
+          break;
+        }
+        case "refund.failed": {
+          await handleRefundFailed(event.data.object);
+          request.log.warn({ refundId: event.data.object.id }, "Stripe refund failed");
+          break;
+        }
+        case "charge.dispute.created": {
+          await alertDispute(event.data.object as Stripe.Dispute);
+          break;
+        }
+        default:
+          request.log.debug({ type: event.type }, "Ignoring unhandled Stripe event type");
       }
     } catch (error) {
-      // Returning 500 makes Stripe retry, which is what we want for transient DB failures.
+      // Returning 500 makes Stripe retry, which is what we want for transient failures and for refunds that arrive
+      // before their payment has been recorded.
       request.log.error(error, "Error processing Stripe webhook event");
       return reply.status(500).send({ error: "Webhook handler failed" });
     }

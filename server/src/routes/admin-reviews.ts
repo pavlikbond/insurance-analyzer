@@ -10,6 +10,7 @@ import { ErrorCode } from "../types/index.js";
 import { getPolicyDownloadUrl } from "../utils/s3.js";
 import { runPolicyAnalysis } from "../utils/ai-analysis.js";
 import { sendReviewDeliveredEmail } from "../utils/email.js";
+import { refundReviewPayment } from "../utils/stripe.js";
 
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? undefined;
 
@@ -251,10 +252,37 @@ async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
   }
 }
 
+const refundSchema = z.object({ kind: z.enum(["review", "call"]) });
+
+/** POST /api/admin/reviews/:id/refund — refund the review fee or the call add-on through Stripe. */
+async function refundReview(request: FastifyRequest, reply: FastifyReply) {
+  try {
+    await requireAdmin(request, reply);
+    if (!request.user) return;
+    const { id } = request.params as { id: string };
+    const parsed = refundSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "kind must be review or call");
+    }
+    const result = await refundReviewPayment(id, parsed.data.kind);
+    if (!result.ok) {
+      return result.code === "not_found"
+        ? sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, result.reason)
+        : sendErrorResponse(reply, 502, ErrorCode.PROCESSING_ERROR, result.reason);
+    }
+    // Not refunded yet = accepted by Stripe but still settling; the refund.updated webhook finishes the job.
+    return reply.status(200).send({ refunded: result.state === "refunded" });
+  } catch (error) {
+    request.log.error(error, "Error refunding review");
+    return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to refund");
+  }
+}
+
 export async function adminReviewsRoutes(fastify: FastifyInstance) {
   fastify.get("/api/admin/reviews", listQueue);
   fastify.get("/api/admin/reviews/:id", getReviewAdmin);
   fastify.patch("/api/admin/reviews/:id", updateReview);
   fastify.post("/api/admin/reviews/:id/ai-draft", generateAiDraft);
   fastify.post("/api/admin/reviews/:id/deliver", deliverReview);
+  fastify.post("/api/admin/reviews/:id/refund", refundReview);
 }

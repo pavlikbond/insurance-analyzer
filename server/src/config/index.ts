@@ -80,11 +80,9 @@ if (appConfig.adminEmails.length === 0) {
   console.warn("[config] ADMIN_EMAILS is not set: nobody will be able to access the reviewer dashboard.");
 }
 
-if (!process.env.STRIPE_WEBHOOK_SECRET) {
-  console.warn("[config] STRIPE_WEBHOOK_SECRET is not set: the Stripe webhook will reject all events.");
-}
-if (appConfig.adminEmails.length === 0) {
-  console.warn("[config] ADMIN_EMAILS is not set: nobody will be able to access the reviewer dashboard.");
+// In production these must be set, otherwise payments or admin access would silently not work
+if (appConfig.nodeEnv === "production") {
+  requiredEnvVars.push("STRIPE_WEBHOOK_SECRET", "ADMIN_EMAILS", "FRONTEND_ORIGIN", "BETTER_AUTH_URL");
 }
 
 for (const envVar of requiredEnvVars) {

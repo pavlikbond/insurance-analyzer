@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Download, Loader2, Send, Sparkles } from "lucide-react";
 import {
   useAdminAiDraft,
-  useAdminDeliver,
+  useAdminDeliver, useAdminRefund,
   useAdminReview,
   useAdminSaveReview,
 } from "@/hooks/useReviews";
@@ -32,6 +32,19 @@ export function AdminReviewDetail() {
   const save = useAdminSaveReview(id);
   const aiDraft = useAdminAiDraft(id);
   const deliver = useAdminDeliver(id);
+  const refund = useAdminRefund(id);
+
+  const handleRefund = async (kind: "review" | "call") => {
+    const what = kind === "review" ? "the review fee" : "the call add-on";
+    if (!window.confirm(`Refund ${what} through Stripe? This cannot be undone.`)) return;
+    try {
+      const { refunded } = await refund.mutateAsync(kind);
+      if (refunded) toast.success("Refund issued");
+      else toast.info("Refund started. This page will show it once the bank confirms it.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Refund failed");
+    }
+  };
 
   const [assessment, setAssessment] = useState("");
   const [notes, setNotes] = useState("");
@@ -234,6 +247,16 @@ export function AdminReviewDetail() {
                   <Button onClick={() => setConfirmOpen(true)} disabled={!assessment.trim() || deliver.isPending}>
                     <Send className="mr-2 h-4 w-4" />
                     Deliver to customer
+                  </Button>
+                )}
+                {review.paidAt && review.status !== "cancelled" && (
+                  <Button variant="outline" onClick={() => handleRefund("review")} disabled={refund.isPending}>
+                    Refund review fee
+                  </Button>
+                )}
+                {review.callPaidAt && (
+                  <Button variant="outline" onClick={() => handleRefund("call")} disabled={refund.isPending}>
+                    Refund call add-on
                   </Button>
                 )}
               </div>

@@ -4,7 +4,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { queryClient } from "@/lib/queryClient";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { ConditionalLayout } from "@/components/layout/ConditionalLayout";
 import { LandingLayout } from "@/components/layout/LandingLayout";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { GuestRoute } from "@/components/GuestRoute";
@@ -12,7 +11,7 @@ import { SignIn } from "@/pages/auth/SignIn";
 import { SignUp } from "@/pages/auth/SignUp";
 import { ForgotPassword } from "@/pages/auth/ForgotPassword";
 import { ResetPassword } from "@/pages/auth/ResetPassword";
-import { Home } from "@/pages/Home";
+import { RootRedirect } from "@/components/RootRedirect";
 import { Dashboard } from "@/pages/Dashboard";
 import { Policies } from "@/pages/Policies";
 import { PolicyDetail } from "@/pages/PolicyDetail";
@@ -32,10 +31,7 @@ function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-            {/* Home page - uses AppLayout when authenticated, LandingLayout when not */}
-            <Route element={<ConditionalLayout />}>
-              <Route path="/" element={<Home />} />
-            </Route>
+            <Route path="/" element={<RootRedirect />} />
 
             {/* Auth pages - use AppLayout with Header, redirect if already authenticated */}
             <Route
