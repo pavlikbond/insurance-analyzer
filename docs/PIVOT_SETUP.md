@@ -9,7 +9,7 @@ See `server/.env.example`. New or changed variables:
 | `STRIPE_SECRET_KEY` | Stripe API key (use `sk_test_...` while developing) |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret printed by `stripe listen` (local) or the dashboard endpoint (production) |
 | `REVIEW_PRICE_CENTS` / `CALL_PRICE_CENTS` | Default 25000 / 10000 ($250 / $100). The site reads these through `GET /api/pricing` |
-| `REVIEW_TURNAROUND_DAYS` | Default 5. Used for each review's due date |
+| `REVIEW_TURNAROUND_DAYS` | Default 5. Business days until each review is due (skips weekends and US federal holidays) |
 | `CALL_BOOKING_URL` | Optional Calendly (or similar) link shown/emailed after the call add-on is bought |
 | `FRONTEND_ORIGIN` | Used in Stripe redirect URLs and email links |
 

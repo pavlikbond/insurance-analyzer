@@ -49,7 +49,7 @@ export const appConfig = {
   // Where customers book their 30-minute call after purchasing it (e.g. a Calendly link)
   callBookingUrl: process.env.CALL_BOOKING_URL || "",
 
-  // Promised turnaround, in days, used to compute a review's due date
+  // Promised turnaround, in business days, used to compute a review's due date
   reviewTurnaroundDays: parseInt(process.env.REVIEW_TURNAROUND_DAYS || "5", 10),
 };
 

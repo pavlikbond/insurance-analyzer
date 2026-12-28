@@ -5,6 +5,7 @@ import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
 import { humanReviews, contracts, payments } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
+import { addBusinessDays } from "./business-days.js";
 import {
   sendReviewReceivedEmail,
   sendNewReviewAdminEmail,
@@ -204,7 +205,7 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
   }
 
   const now = new Date();
-  const dueAt = new Date(now.getTime() + appConfig.reviewTurnaroundDays * 24 * 60 * 60 * 1000);
+  const dueAt = addBusinessDays(now, appConfig.reviewTurnaroundDays);
 
   const outcome = await db.transaction(async (tx) => {
     // Lock the review so concurrent payments and refunds for it are applied one after another.
