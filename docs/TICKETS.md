@@ -435,3 +435,60 @@ one on sign-in attempts, could be avoided.
 2. Use that address for API limits, sign-in limits, stored sessions and logs.
 
 **Acceptance:** faking the header doesn't reset a limit, and one visitor's limit doesn't affect another.
+
+---
+
+# Reviewer experience — Tickets (for later)
+
+**Status of this section: BACKLOG. Not needed for the first test deploy.**
+
+## T28 — A proper text editor for reviews
+
+**Why:** reviewers write raw markdown today. They should format text the way they would in Word or Google Docs.
+
+**Steps**
+1. Replace the markdown box on the reviewer page with a formatting editor: headings, bold, italic, bullet and numbered
+   lists, links, undo. Usual keyboard shortcuts work, and text pasted from Word or Google Docs keeps its basic formatting.
+2. Keep storing markdown, so existing reviews, the customer page (`MarkdownContent`) and the PDF export keep working. Only
+   offer formatting that all three can show.
+3. "Insert into assessment" for the AI draft puts formatted text into the editor.
+4. Warn before leaving the page with unsaved changes.
+5. Remove the word "markdown" from the page. Keep a customer preview only if the editor doesn't already look the same.
+
+**Acceptance:** a review with every supported format looks the same in the editor, on the customer page and in the PDF; a
+review written before this change opens, saves and displays unchanged; usable at mobile width.
+
+## T29 — Edit a review after it has been delivered
+
+**Why:** the server and page already allow this, but every save changes what the customer sees immediately, without telling
+them, and nothing records what changed. A delivered review can even be saved empty.
+
+**Steps**
+1. After delivery, show "Edit review". Changes stay a draft until the reviewer chooses "Publish update".
+2. On publishing, offer "Email the customer about this update", on by default. Turn it off for typo fixes.
+3. The customer sees "Updated on <date>" on the review.
+4. Keep each published version with who published it and when. Admins and reviewers can view earlier versions.
+5. The server refuses to publish an empty review. Internal notes stay editable at any time and are never published.
+
+**Acceptance:** the customer never sees unpublished edits; publishing updates the page, the date and, if chosen, sends one
+email; earlier versions can be viewed; an empty update is refused.
+
+## T30 — Reviewers and admins land on their own workspace
+
+**Why:** staff see the customer menu (Dashboard, Policies, Reviews) and land on a dashboard asking them to request a
+review. Their dashboard should be the review queue.
+
+**Decision:** a staff account is for work only. Staff who want a review of their own policy use a separate customer account.
+
+**Steps**
+1. Menu for reviewers: Queue. For admins: Queue, People. Hide Dashboard, Policies and Reviews for both, on desktop and mobile.
+2. Staff go to `/admin/reviews` after signing in, from the logo, from `/dashboard` and after accepting an invitation. A
+   link they opened before signing in still wins.
+3. Other customer pages (`/upload`, `/policies`, `/reviews`) send staff to the queue, and the landing page's main button
+   says "Go to queue". The server refuses new uploads and reviews from staff accounts.
+4. Someone promoted while they have policies or reviews of their own keeps that data. It reappears if their role is
+   revoked. The People page mentions this before promoting such an account.
+5. Avoid flashing the customer menu while the role is loading.
+
+**Acceptance:** each role sees only its own menu and home page; an old email link to `/reviews/:id` opened by staff leads
+to the queue; revoking a role brings the customer view and data back.
