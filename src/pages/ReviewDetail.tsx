@@ -8,7 +8,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusChip } from "@/components/ui/status-chip";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { Disclaimer } from "@/components/Disclaimer";
-import { exportMarkdownToPDF } from "@/lib/pdf-export";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ReviewStatus } from "@/types/review";
@@ -71,6 +70,8 @@ export function ReviewDetail() {
     setIsExporting(true);
     try {
       const base = review.policy?.originalFileName.replace(/\.[^/.]+$/, "") ?? "policy";
+      // Loaded on demand to keep the PDF libraries out of the main bundle
+      const { exportMarkdownToPDF } = await import("@/lib/pdf-export");
       await exportMarkdownToPDF(review.assessment, `${base}_review.pdf`);
     } catch {
       toast.error("Failed to export PDF. Please try again.");

@@ -438,11 +438,13 @@ one on sign-in attempts, could be avoided.
 
 ---
 
-# Reviewer experience — Tickets (for later)
+# Reviewer experience — Tickets
 
-**Status of this section: BACKLOG. Not needed for the first test deploy.**
+**Status of this section: DONE.**
 
 ## T28 — A proper text editor for reviews
+
+**Status: DONE (pasting from real Word and Google Docs files still needs a manual check)**
 
 **Why:** reviewers write raw markdown today. They should format text the way they would in Word or Google Docs.
 
@@ -460,6 +462,8 @@ review written before this change opens, saves and displays unchanged; usable at
 
 ## T29 — Edit a review after it has been delivered
 
+**Status: DONE (run `db:migrate`; row locks not tested on real Postgres)**
+
 **Why:** the server and page already allow this, but every save changes what the customer sees immediately, without telling
 them, and nothing records what changed. A delivered review can even be saved empty.
 
@@ -474,6 +478,8 @@ them, and nothing records what changed. A delivered review can even be saved emp
 email; earlier versions can be viewed; an empty update is refused.
 
 ## T30 — Reviewers and admins land on their own workspace
+
+**Status: DONE**
 
 **Why:** staff see the customer menu (Dashboard, Policies, Reviews) and land on a dashboard asking them to request a
 review. Their dashboard should be the review queue.
@@ -543,5 +549,18 @@ customers; the owner has to approve the wording.
 
 ## T36 — Cleanup
 
-1. Split the web bundle (1.37 MB) so the landing page loads less.
+1. Split the web bundle (about 1 MB) so the landing page loads less.
 2. Remove leftovers of the subscription product, such as the plan fields in `/api/user/me`.
+
+## T37 — Policy dates show one day early
+
+**Why:** a date such as 2026-01-01 is read as midnight UTC, so visitors in US time zones see December 31, 2025.
+
+**Acceptance:** coverage dates show as entered in every time zone.
+
+## T38 — The AI draft asks for tables, which reviews can't show
+
+**Why:** the prompt in `ai-analysis.ts` asks for tables. They appear as `|` text in the draft panel, and become lists when
+inserted into a review.
+
+**Acceptance:** the draft uses only headings, text and lists.

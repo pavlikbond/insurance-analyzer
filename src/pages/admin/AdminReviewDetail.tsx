@@ -110,6 +110,7 @@ export function AdminReviewDetail() {
       // Save first so what the customer receives is exactly what's on screen.
       await save.mutateAsync({ assessment, reviewerNotes: notes });
       await deliver.mutateAsync();
+      setEditing(false); // inserting the AI draft turns it on; a delivered review opens read-only
       setConfirmOpen(false);
       toast.success("Review delivered and customer emailed");
     } catch (error) {
