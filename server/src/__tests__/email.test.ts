@@ -39,3 +39,23 @@ describe("email sender", () => {
     expect(await sendBothKinds()).toEqual([sender, sender]);
   });
 });
+
+describe("password reset email", () => {
+  beforeEach(() => {
+    send.mockReset().mockResolvedValue({ data: { id: "test" }, error: null });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows markup in the user's name as plain text", async () => {
+    const { sendPasswordResetEmail } = await import("../utils/email.js");
+    const name = `<a href="https://evil.example">Claim your refund</a>`;
+    await sendPasswordResetEmail("customer@example.com", name, "https://example.com/reset");
+
+    const { html } = send.mock.calls[0][0];
+    expect(html).not.toContain(`<a href="https://evil.example`);
+    expect(html).toContain("Hi &lt;a href=&quot;https://evil.example&quot;&gt;Claim your refund&lt;/a&gt;,");
+  });
+});
