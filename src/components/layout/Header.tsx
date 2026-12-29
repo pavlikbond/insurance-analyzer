@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { User, Settings, LogOut, FileText } from "lucide-react";
+import { User, Settings, LogOut } from "lucide-react";
 import { useReturnPath } from "@/hooks/useReturnPath";
 import { withReturnPath } from "@/lib/return-path";
 import { homePath } from "@/lib/roles";
@@ -78,8 +78,9 @@ export function Header() {
       <div className="container mx-auto px-4">
         <div className="flex h-16 items-center justify-between">
           <Link to={isAuthenticated ? homePath(profile?.role) : "/"} onClick={closeMobileMenu} className="flex items-center gap-2">
-            <FileText className="h-6 w-6" />
-            <span className="text-xl font-bold">Insurance Analyzer</span>
+            {/* The full logo is too wide to sit beside the buttons on a phone */}
+            <img src="/favicon.svg" alt="Vetted Coverage" width={32} height={32} className="h-8 w-8 sm:hidden" />
+            <img src="/logo-red.svg" alt="Vetted Coverage" width={173} height={24} className="hidden h-6 w-auto sm:block" />
           </Link>
 
           {isLoading ? null : isAuthenticated ? (

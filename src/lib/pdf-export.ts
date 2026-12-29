@@ -67,9 +67,17 @@ function toRuns(nodes: PhrasingContent[], style: Omit<Run, "text"> = {}): Run[] 
  * Lay out a markdown review as a text PDF. It reads markdown with the same parser as the web page
  * (react-markdown), so both show the same formatting.
  */
-export function buildMarkdownPdf(markdown: string): jsPDF {
+export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement): jsPDF {
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   let y = MARGIN;
+
+  // Logo at the top of the first page
+  if (logo) {
+    const width = 50;
+    const height = (width * logo.naturalHeight) / logo.naturalWidth;
+    pdf.addImage(logo, "PNG", MARGIN, MARGIN - 5, width, height, undefined, "FAST");
+    y += height + 6;
+  }
 
   const setStyle = (run: Omit<Run, "text">, size: number) => {
     const style = run.bold && run.italic ? "bolditalic" : run.bold ? "bold" : run.italic ? "italic" : "normal";
@@ -248,5 +256,14 @@ export function buildMarkdownPdf(markdown: string): jsPDF {
  * @param filename - The filename for the PDF
  */
 export async function exportMarkdownToPDF(markdownContent: string, filename: string): Promise<void> {
-  buildMarkdownPdf(markdownContent).save(filename);
+  // The review still downloads if the logo can't be loaded
+  let logo: HTMLImageElement | undefined = new Image();
+  logo.src = "/logo-red.png";
+  try {
+    await logo.decode();
+  } catch (error) {
+    console.warn("Could not add the logo to the PDF", error);
+    logo = undefined;
+  }
+  buildMarkdownPdf(markdownContent, logo).save(filename);
 }

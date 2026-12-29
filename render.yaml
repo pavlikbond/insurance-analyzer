@@ -45,6 +45,9 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      # Leave unset until the domain is verified in Resend; see docs/DEPLOY.md
+      - key: EMAIL_FROM
+        sync: false
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY

@@ -70,6 +70,8 @@ export function Home() {
 
   return (
     <div>
+      {/* Here, not in index.html, so other routes don't claim to be copies of this page. React moves it into <head>. */}
+      <link rel="canonical" href="https://vettedcoverage.com/" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: FAQ_JSON_LD }} />
 
       {/* Hero Section */}
@@ -330,8 +332,9 @@ export function Home() {
 
       <footer className="border-t py-8">
         <div className="container mx-auto max-w-3xl px-4 text-center">
+          <img src="/logo-red.svg" alt="Vetted Coverage" width={144} height={20} className="mx-auto mb-6 h-5 w-auto" />
           <Disclaimer />
-          <p className="mt-4 text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Insurance Analyzer</p>
+          <p className="mt-4 text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Vetted Coverage</p>
         </div>
       </footer>
     </div>
