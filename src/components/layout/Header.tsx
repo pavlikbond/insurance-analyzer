@@ -54,7 +54,9 @@ export function Header() {
 
   const handleSignOut = async () => {
     // Leave the protected page first; otherwise ProtectedRoute sends the signed-out user to /signin
-    navigate("/");
+    await navigate("/");
+    // The reviewer chose to stay because of unsaved changes
+    if (window.location.pathname !== "/") return;
     const { error } = await signOut();
     if (error) toast.error("Could not sign you out. Please try again.");
   };

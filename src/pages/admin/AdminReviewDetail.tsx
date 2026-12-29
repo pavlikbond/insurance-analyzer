@@ -15,8 +15,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { StatusChip } from "@/components/ui/status-chip";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownContent } from "@/components/MarkdownContent";
+import { ReviewEditor } from "@/components/editor/ReviewEditor";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { tablesToLists } from "@/lib/markdown-tables";
 import {
   Dialog,
   DialogContent,
@@ -63,6 +65,10 @@ export function AdminReviewDetail() {
     }
   }, [review, loadedFor]);
 
+  const loaded = !!review && loadedFor === review.id;
+  const dirty = loaded && (assessment !== review.assessment || notes !== review.reviewerNotes);
+  useUnsavedChangesWarning(dirty);
+
   if (isLoading) return <div className="py-8 text-center">Loading review...</div>;
   if (!review) {
     return (
@@ -76,7 +82,6 @@ export function AdminReviewDetail() {
   }
 
   const isDelivered = review.status === "completed";
-  const dirty = assessment !== review.assessment || notes !== review.reviewerNotes;
 
   const handleSave = async () => {
     try {
@@ -208,34 +213,14 @@ export function AdminReviewDetail() {
             <CardHeader>
               <CardTitle>Written review</CardTitle>
               <CardDescription>
-                Markdown. This is exactly what the customer sees once you deliver it
+                This is exactly what the customer sees once you deliver it
                 {isDelivered ? " (already delivered: edits are visible to them immediately)" : ""}.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Tabs defaultValue="write">
-                <TabsList>
-                  <TabsTrigger value="write">Write</TabsTrigger>
-                  <TabsTrigger value="preview">Preview</TabsTrigger>
-                </TabsList>
-                <TabsContent value="write">
-                  <Textarea
-                    value={assessment}
-                    onChange={(e) => setAssessment(e.target.value)}
-                    className="min-h-[420px] font-mono text-sm"
-                    placeholder="## Summary&#10;&#10;..."
-                  />
-                </TabsContent>
-                <TabsContent value="preview">
-                  <div className="min-h-[420px] rounded-md border p-4">
-                    {assessment.trim() ? (
-                      <MarkdownContent content={assessment} />
-                    ) : (
-                      <p className="text-sm text-muted-foreground">Nothing to preview yet.</p>
-                    )}
-                  </div>
-                </TabsContent>
-              </Tabs>
+              {loaded && (
+                <ReviewEditor key={review.id} label="Written review" value={assessment} onChange={setAssessment} />
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="notes">Internal notes (never shown to the customer)</Label>
@@ -295,7 +280,8 @@ export function AdminReviewDetail() {
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      setAssessment((current) => (current.trim() ? `${current}\n\n---\n\n${review.aiDraft}` : review.aiDraft!));
+                      const draft = tablesToLists(review.aiDraft!);
+                      setAssessment((current) => (current.trim() ? `${current}\n\n---\n\n${draft}` : draft));
                       toast.success("Draft added to the written review. Edit it before delivering.");
                     }}
                   >

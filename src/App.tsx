@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
+import { createBrowserRouter, Navigate, RouterProvider, Routes, Route } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { queryClient } from "@/lib/queryClient";
@@ -28,79 +28,88 @@ import { AdminRoute } from "@/components/AdminRoute";
 import { Settings } from "@/pages/Settings";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
+function AppRoutes() {
+  return (
+    <>
+      <ScrollManager />
+      <Routes>
+        {/* Public pages - same for signed-in and signed-out visitors */}
+        <Route element={<LandingLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/invite/:token?" element={<Invite />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+
+        {/* Auth pages - redirect if already authenticated */}
+        <Route
+          element={
+            <GuestRoute>
+              <LandingLayout />
+            </GuestRoute>
+          }
+        >
+          <Route path="/signin" element={<SignIn />} />
+          <Route path="/signup" element={<SignUp />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+        </Route>
+
+        {/* Protected app routes */}
+        <Route
+          element={
+            <ProtectedRoute>
+              <AppLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/policies" element={<Policies />} />
+          <Route path="/policies/:id" element={<PolicyDetail />} />
+          <Route path="/upload" element={<Upload />} />
+          <Route path="/reviews" element={<Reviews />} />
+          <Route path="/reviews/:id" element={<ReviewDetail />} />
+          <Route path="/admin" element={<Navigate to="/admin/reviews" replace />} />
+          <Route
+            path="/admin/reviews"
+            element={
+              <AdminRoute>
+                <AdminQueue />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/reviews/:id"
+            element={
+              <AdminRoute>
+                <AdminReviewDetail />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/people"
+            element={
+              <AdminRoute adminOnly>
+                <AdminPeople />
+              </AdminRoute>
+            }
+          />
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+      </Routes>
+      <Toaster />
+    </>
+  );
+}
+
+// A data router (not <BrowserRouter>) so pages can block navigation when there are unsaved changes
+const router = createBrowserRouter([{ path: "*", element: <AppRoutes /> }]);
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ReactQueryDevtools />
       <AuthProvider>
-        <BrowserRouter>
-          <ScrollManager />
-          <Routes>
-            {/* Public pages - same for signed-in and signed-out visitors */}
-            <Route element={<LandingLayout />}>
-              <Route path="/" element={<Home />} />
-              <Route path="/invite/:token?" element={<Invite />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-
-            {/* Auth pages - redirect if already authenticated */}
-            <Route
-              element={
-                <GuestRoute>
-                  <LandingLayout />
-                </GuestRoute>
-              }
-            >
-              <Route path="/signin" element={<SignIn />} />
-              <Route path="/signup" element={<SignUp />} />
-              <Route path="/forgot-password" element={<ForgotPassword />} />
-              <Route path="/reset-password" element={<ResetPassword />} />
-            </Route>
-
-            {/* Protected app routes */}
-            <Route
-              element={
-                <ProtectedRoute>
-                  <AppLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/policies" element={<Policies />} />
-              <Route path="/policies/:id" element={<PolicyDetail />} />
-              <Route path="/upload" element={<Upload />} />
-              <Route path="/reviews" element={<Reviews />} />
-              <Route path="/reviews/:id" element={<ReviewDetail />} />
-              <Route path="/admin" element={<Navigate to="/admin/reviews" replace />} />
-              <Route
-                path="/admin/reviews"
-                element={
-                  <AdminRoute>
-                    <AdminQueue />
-                  </AdminRoute>
-                }
-              />
-              <Route
-                path="/admin/reviews/:id"
-                element={
-                  <AdminRoute>
-                    <AdminReviewDetail />
-                  </AdminRoute>
-                }
-              />
-              <Route
-                path="/admin/people"
-                element={
-                  <AdminRoute adminOnly>
-                    <AdminPeople />
-                  </AdminRoute>
-                }
-              />
-              <Route path="/settings" element={<Settings />} />
-            </Route>
-          </Routes>
-          <Toaster />
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AuthProvider>
     </QueryClientProvider>
   );
