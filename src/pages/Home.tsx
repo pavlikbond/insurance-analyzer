@@ -73,13 +73,12 @@ export function Home() {
         <div className="container mx-auto px-4 pt-20 pb-12 md:pt-28 md:pb-16">
           <div className="mx-auto max-w-4xl text-center">
             <h1 className="mb-6 text-4xl font-bold tracking-tight sm:text-5xl md:text-6xl">
-              Your Homeowner's Policy Has Gaps.
-              <span className="block text-primary">You Just Don't Know It Yet.</span>
+              Know what your policy covers.
+              <span className="block text-primary">Before you need it.</span>
             </h1>
-            <p className="mb-8 text-lg text-muted-foreground sm:text-xl">
-              Confusing fine print and options you weren't sure about when you signed up. Most policies have holes that
-              only show up when you need coverage most. An insurance professional who deals with carriers every day will
-              read yours and tell you what they find.
+            <p className="mx-auto mb-8 max-w-2xl text-lg text-muted-foreground sm:text-xl">
+              Our reviewers deal with insurance claims every day, so they know where coverage tends to fall short. They'll
+              check your homeowner's policy and explain what they find in plain English.
             </p>
             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
               <Link to={ctaTo} className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto", ctaHidden)}>
@@ -91,7 +90,7 @@ export function Home() {
                   to="/signin"
                   className={cn(buttonVariants({ size: "lg", variant: "outline" }), "w-full sm:w-auto")}
                 >
-                  Already have an account? Sign In
+                  Sign In
                 </Link>
               )}
             </div>
