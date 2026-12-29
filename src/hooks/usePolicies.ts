@@ -70,6 +70,8 @@ export function useDeletePolicy() {
       queryClient.invalidateQueries({ queryKey: queryKeys.lists() });
       // Invalidate the specific detail query for the deleted policy
       queryClient.invalidateQueries({ queryKey: queryKeys.detail(deletedId) });
+      // Deleting a policy cancels its unpaid review and removes the PDF link from the others
+      queryClient.invalidateQueries({ queryKey: ["reviews"] });
     },
   });
 }

@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { eq } from "drizzle-orm";
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 vi.mock("../db/index.js", () => import("./test-db.js"));
 type Email = { to: string[]; subject: string; html: string };
@@ -17,10 +18,12 @@ vi.mock("resend", () => ({
 
 import { db } from "../db/index.js";
 import { account, roleChanges, session, staffInvitations, user, type Role } from "../db/auth-schema.js";
+import { contracts, humanReviews } from "../db/schema.js";
 import { registerRoutes } from "../routes/index.js";
 import { auth } from "../utils/auth.js";
 import { sendAdminAlertEmail, sendCallPurchasedEmails, sendNewReviewAdminEmail } from "../utils/email.js";
 import { serializeRequest } from "../utils/log-url.js";
+import { s3Client } from "../utils/s3.js";
 import { createInvitation } from "../utils/invitations.js";
 import { changeRole, grantAdmin } from "../utils/roles.js";
 
@@ -36,7 +39,7 @@ let ip = 0;
 type Session = { cookie: string; id: string; email: string };
 
 /** Each request comes from its own address unless one is given, so rate limits don't carry over between tests. */
-function call(method: "GET" | "POST" | "PATCH", url: string, as?: { cookie: string }, payload?: object, remoteAddress?: string) {
+function call(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, as?: { cookie: string }, payload?: object, remoteAddress?: string) {
   return app.inject({
     method,
     url,
@@ -362,7 +365,7 @@ describe("when someone else registered the invited email first", () => {
     await resetPassword("my own password");
     const res = await signIn(EMAIL, "my own password");
     const person = { ...squatter, cookie: cookieOf(res) };
-    expect((await call("GET", "/api/user/me", squatter)).statusCode).toBe(200); // still in, but only as a customer
+    expect((await call("GET", "/api/user/me", squatter)).statusCode).toBe(401); // the reset signed them out
     expect((await accept(person, token, "my own password")).statusCode).toBe(200);
     expect((await call("GET", "/api/admin/reviews", person)).statusCode).toBe(200);
     await expectSquatterLockedOut();
@@ -398,8 +401,9 @@ describe("when someone else registered the invited email first", () => {
     expect(await code("a guess")).toBe("PASSWORD_INCORRECT");
     expect(await roleOf(squatter.id)).toBe("customer");
 
-    await resetPassword("my own password");
-    expect((await accept(person, token, "my own password")).statusCode).toBe(200);
+    await resetPassword("my own password"); // signs out every device, including theirs
+    const back = { ...squatter, cookie: cookieOf(await signIn(EMAIL, "my own password")) };
+    expect((await accept(back, token, "my own password")).statusCode).toBe(200);
     await expectSquatterLockedOut();
   });
 
@@ -438,4 +442,95 @@ describe("staff emails", () => {
     await sendNewReviewAdminEmail({ ...ctx, dueAt: new Date() });
     expect(sendEmail).toHaveBeenCalledTimes(2);
   });
+});
+
+describe("deleting a policy", () => {
+  type Status = (typeof humanReviews.$inferSelect)["status"];
+  const send = vi.spyOn(s3Client, "send");
+  beforeEach(() => void send.mockReset().mockImplementation(async () => ({})));
+
+  async function policyWithReview(owner: Session, status: Status) {
+    const [policy] = await db
+      .insert(contracts)
+      .values({
+        userId: owner.id,
+        fileName: "file",
+        originalFileName: "home.pdf",
+        s3Key: `policies/${owner.id}/home.pdf`,
+        s3Bucket: "test-bucket",
+        fileSize: 1,
+        coverageStart: "2026-01-01",
+      })
+      .returning();
+    const [review] = await db.insert(humanReviews).values({ userId: owner.id, contractId: policy.id, status }).returning();
+    return { policy, review };
+  }
+  const isDeleted = async (id: string) => (await db.select().from(contracts).where(eq(contracts.id, id)))[0].isDeleted;
+  const reviewStatus = async (id: string) => (await db.select().from(humanReviews).where(eq(humanReviews.id, id)))[0].status;
+
+  it("deletes the PDF, and every link to it, but keeps a delivered review", async () => {
+    const customer = await signUp("customer@example.com");
+    const reviewer = await signUp("reviewer@example.com", "reviewer");
+    const { policy, review } = await policyWithReview(customer, "completed");
+    const links = async () => [
+      (await call("GET", `/api/reviews/${review.id}`, customer)).json().pdfUrl,
+      (await call("GET", `/api/admin/reviews/${review.id}`, reviewer)).json().pdfUrl,
+    ];
+    expect(await links()).toEqual([expect.stringContaining("home.pdf"), expect.stringContaining("home.pdf")]);
+
+    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+    const command = send.mock.calls[0][0] as unknown as DeleteObjectCommand;
+    expect(command).toBeInstanceOf(DeleteObjectCommand);
+    expect(command.input).toEqual({ Bucket: "test-bucket", Key: policy.s3Key });
+    expect(await links()).toEqual([undefined, undefined]);
+    expect(await reviewStatus(review.id)).toBe("completed");
+    expect((await call("POST", `/api/admin/reviews/${review.id}/ai-draft`, reviewer)).statusCode).toBe(400);
+  });
+
+  it.each(["queued", "in_progress"] as const)("is refused while a paid review is %s", async (status) => {
+    const customer = await signUp("customer@example.com");
+    const { policy, review } = await policyWithReview(customer, status);
+    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    expect(await isDeleted(policy.id)).toBe(false);
+    expect(await reviewStatus(review.id)).toBe(status);
+  });
+
+  it("cancels an unpaid review", async () => {
+    const customer = await signUp("customer@example.com");
+    const { policy, review } = await policyWithReview(customer, "pending");
+    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(200);
+    expect(await reviewStatus(review.id)).toBe("cancelled");
+    expect((await call("POST", `/api/reviews/${review.id}/checkout`, customer)).statusCode).toBe(400);
+  });
+
+  it("changes nothing if storage fails, so it can be tried again", async () => {
+    const customer = await signUp("customer@example.com");
+    const { policy, review } = await policyWithReview(customer, "pending");
+    send.mockImplementationOnce(async () => Promise.reject(new Error("S3 is down")));
+    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(500);
+    expect(await isDeleted(policy.id)).toBe(false);
+    expect(await reviewStatus(review.id)).toBe("pending");
+    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(200);
+  });
+
+  it("is refused for someone else's policy", async () => {
+    const { policy } = await policyWithReview(await signUp("customer@example.com"), "completed");
+    const other = await signUp("other@example.com");
+    expect((await call("DELETE", `/api/policies/${policy.id}`, other)).statusCode).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+    expect(await isDeleted(policy.id)).toBe(false);
+  });
+});
+
+it("signs out every device when the password is reset", async () => {
+  const customer = await signUp("customer@example.com");
+  expect((await call("GET", "/api/user/me", customer)).statusCode).toBe(200);
+  await call("POST", "/api/auth/request-password-reset", undefined, { email: customer.email, redirectTo: `${ORIGIN}/reset-password` });
+  const token = /\/reset-password\/([\w-]+)/.exec((sendEmail.mock.calls.at(-1)![0] as Email).html)![1];
+  const newPassword = "a new password";
+  expect((await call("POST", "/api/auth/reset-password", undefined, { token, newPassword })).statusCode).toBe(200);
+  expect((await call("GET", "/api/user/me", customer)).statusCode).toBe(401);
+  expect((await signIn(customer.email, newPassword)).statusCode).toBe(200);
 });

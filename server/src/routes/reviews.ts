@@ -136,7 +136,12 @@ async function createReview(request: FastifyRequest, reply: FastifyReply) {
     // Re-use an unpaid review (user went back and re-submitted) so we never create duplicates. Locking the policy
     // makes that hold for simultaneous submits too.
     const reviewId = await db.transaction(async (tx) => {
-      await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.id, policyId)).for("update");
+      const [locked] = await tx
+        .select({ isDeleted: contracts.isDeleted })
+        .from(contracts)
+        .where(eq(contracts.id, policyId))
+        .for("update");
+      if (!locked || locked.isDeleted) return "deleted";
       const [existing] = await tx
         .select()
         .from(humanReviews)
@@ -171,6 +176,7 @@ async function createReview(request: FastifyRequest, reply: FastifyReply) {
         .returning({ id: humanReviews.id });
       return created.id;
     });
+    if (reviewId === "deleted") return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Policy not found");
     if (!reviewId) {
       return sendErrorResponse(reply, 409, ErrorCode.VALIDATION_ERROR, "This policy already has a review in progress");
     }
@@ -221,7 +227,7 @@ async function getReview(request: FastifyRequest, reply: FastifyReply) {
     const row = await loadOwnReview(request, reply, id);
     if (!row) return;
 
-    const pdfUrl = row.policy ? await getPolicyDownloadUrl(row.policy.s3Bucket, row.policy.s3Key) : undefined;
+    const pdfUrl = await getPolicyDownloadUrl(row.policy);
     return reply.status(200).send({
       ...toCustomerReview(row.review, row.policy),
       intake: row.review.intakeAnswers ?? undefined,

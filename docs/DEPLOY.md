@@ -15,6 +15,9 @@ Preprod runs on the `*.onrender.com` URLs with Stripe **test** keys. No custom d
 The server refuses to start in production without `STRIPE_WEBHOOK_SECRET`, `FRONTEND_ORIGIN` and
 `BETTER_AUTH_URL`, so set those three before the first successful boot.
 
+Merges to `master` deploy automatically only if a GitHub account with access to this repo is connected to the service in
+Render. Without that, deploy by hand: Render > `insurance-app` > Manual Deploy.
+
 ## 2. Database
 Render runs `npm run db:migrate` before each new version goes live, so a new database gets its tables on the first
 deploy. If a migration fails, the deploy stops and the old version stays up.
@@ -40,10 +43,10 @@ Sign up in the deployed app with your own email, then in Render > `insurance-app
 Reload the app: **Reviewer** and **People** appear in the menu. Invite everyone else from **People**. The command only
 works for an existing account. Sign-up doesn't verify emails, so make sure the account is the one you just created.
 
-## 3. S3 (AWS CLI)
-Logged in with the AWS CLI:
+## 3. S3
+In AWS CloudShell (or anywhere the AWS CLI is logged in with rights to create buckets and users):
 
-    scripts/setup-s3.sh <bucket-name> https://insurance-app-xxxx.onrender.com us-east-1
+    bash setup-s3.sh <bucket-name> us-east-1
 
 It creates a private, encrypted bucket and an IAM user limited to that bucket, then prints the four S3 env vars to
 paste into Render. The access key is shown once.
@@ -88,7 +91,7 @@ does not create a second payment or second email.
 - Render builds with `npm ci --include=dev` because TypeScript, Vite and esbuild are dev dependencies.
 
 ## Go-live checklist (later)
-1. Buy the domain and point it at `insurance-app`; update `FRONTEND_ORIGIN`, `BETTER_AUTH_URL`, the S3 CORS origin
+1. Buy the domain and point it at `insurance-app`; update `FRONTEND_ORIGIN`, `BETTER_AUTH_URL`
    and the Google redirect URI. Add `og:url`, `og:image` and a canonical link to `index.html`.
 2. Verify the domain in Resend; change the sender in `server/src/utils/email.ts` from `onboarding@resend.dev`.
 3. Stripe live mode: live secret key, a new live webhook endpoint with the same events, its new signing secret.

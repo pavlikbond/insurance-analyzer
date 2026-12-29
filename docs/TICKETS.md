@@ -312,7 +312,7 @@ while signed out, then sign in; the browser Back button after sign-in and after 
 1. Validate `render.yaml`, create the blueprint, and have the owner review the plan and cost before approving it.
 2. Set the real URLs, create the tables, create the Stripe endpoint with the events in `docs/DEPLOY.md`, and set its
    secret.
-3. Add the Render address to Google sign-in and to the S3 CORS rule.
+3. Add the Render address to Google sign-in.
 4. Check in the logs that requests show the visitor's own address (T27), and that a faked `X-Forwarded-For` doesn't change it.
 
 **Acceptance:** T18 passes on the Render URL.
@@ -492,3 +492,17 @@ review. Their dashboard should be the review queue.
 
 **Acceptance:** each role sees only its own menu and home page; an old email link to `/reviews/:id` opened by staff leads
 to the queue; revoking a role brings the customer view and data back.
+
+## T31 — Verify email addresses at sign-up
+
+**Depends on:** a verified Resend domain (until then only the owner's address receives emails)
+
+**Why:** anyone can register with someone else's email address and wait for that person to use the account.
+
+**Steps**
+1. Require a verified email before signing in with a password, and send the link on sign-up and on sign-in.
+2. Google accounts and accepted invitations count as verified. Decide what to do with existing unverified accounts.
+3. Check that signing in with Google can't join an unverified password account that someone else created.
+
+**Acceptance:** an unverified account can't sign in or upload; resetting the password or using Google shuts out whoever
+registered the address first.

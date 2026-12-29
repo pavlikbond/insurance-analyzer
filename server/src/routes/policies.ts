@@ -1,24 +1,15 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { MultipartFile } from "@fastify/multipart";
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { eq, and, sql, desc } from "drizzle-orm";
 import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
-import { contracts, analyses, type Contract } from "../db/schema.js";
+import { contracts, analyses, humanReviews, type Contract } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
+import { deletePolicyFile, getPolicyDownloadUrl, s3Client } from "../utils/s3.js";
 import { randomUUID } from "crypto";
-
-// Initialize S3 client
-const s3Client = new S3Client({
-  region: appConfig.aws.region,
-  credentials: {
-    accessKeyId: appConfig.aws.accessKeyId,
-    secretAccessKey: appConfig.aws.secretAccessKey,
-  },
-});
 
 /**
  * GET /api/policies
@@ -374,6 +365,7 @@ async function getPolicy(request: FastifyRequest, reply: FastifyReply) {
         processedAt: contracts.processedAt,
         s3Key: contracts.s3Key,
         s3Bucket: contracts.s3Bucket,
+        isDeleted: contracts.isDeleted,
       })
       .from(contracts)
       .where(and(eq(contracts.id, id), eq(contracts.userId, user.id), eq(contracts.isDeleted, false)))
@@ -384,18 +376,7 @@ async function getPolicy(request: FastifyRequest, reply: FastifyReply) {
     }
 
     // Generate presigned URL for S3 download (valid for 1 hour)
-    let s3Url: string | undefined;
-    try {
-      const getObjectCommand = new GetObjectCommand({
-        Bucket: policy.s3Bucket,
-        Key: policy.s3Key,
-      });
-
-      s3Url = await getSignedUrl(s3Client, getObjectCommand, { expiresIn: 3600 }); // 1 hour
-    } catch (s3Error) {
-      request.log.error(s3Error, "Failed to generate presigned URL");
-      // Continue without s3Url - the policy can still be viewed without download
-    }
+    const s3Url = await getPolicyDownloadUrl(policy);
 
     // Format response
     return reply.status(200).send({
@@ -477,7 +458,8 @@ async function getPolicyAnalysis(request: FastifyRequest, reply: FastifyReply) {
 
 /**
  * DELETE /api/policies/:id
- * Soft delete a policy (sets isDeleted flag to true)
+ * Permanently deletes the PDF and hides the policy. The row stays, because delivered reviews and payments refer to it.
+ * Refused while a paid review still needs the file. An unpaid review is cancelled.
  */
 async function deletePolicy(request: FastifyRequest, reply: FastifyReply) {
   try {
@@ -495,26 +477,48 @@ async function deletePolicy(request: FastifyRequest, reply: FastifyReply) {
       return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "Policy ID is required");
     }
 
-    // Verify the policy belongs to the user
-    const [policy] = await db
-      .select()
-      .from(contracts)
-      .where(and(eq(contracts.id, id), eq(contracts.userId, user.id)))
-      .limit(1);
+    const result = await db.transaction(async (tx) => {
+      // Locking the policy stops a review being requested, and locking its reviews stops one being paid for, meanwhile.
+      const [policy] = await tx
+        .select()
+        .from(contracts)
+        .where(and(eq(contracts.id, id), eq(contracts.userId, user.id)))
+        .for("update");
+      if (!policy) return "not_found";
+      if (policy.isDeleted) return "already_deleted";
 
-    if (!policy) {
-      return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Policy not found");
-    }
+      const reviews = await tx
+        .select({ status: humanReviews.status })
+        .from(humanReviews)
+        .where(eq(humanReviews.contractId, id))
+        .for("update");
+      if (reviews.some(({ status }) => status === "queued" || status === "in_progress")) return "in_review";
 
-    // Check if already deleted
-    if (policy.isDeleted) {
+      const now = new Date();
+      await tx
+        .update(humanReviews)
+        .set({ status: "cancelled", updatedAt: now })
+        .where(and(eq(humanReviews.contractId, id), eq(humanReviews.status, "pending")));
+      await tx.update(contracts).set({ isDeleted: true, updatedAt: now }).where(eq(contracts.id, id));
+      // Last, so that a storage error undoes the changes above and the customer can try again.
+      await deletePolicyFile(policy);
+      return "deleted";
+    });
+
+    if (result === "not_found") return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Policy not found");
+    if (result === "already_deleted") {
       return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "Policy already deleted");
     }
+    if (result === "in_review") {
+      return sendErrorResponse(
+        reply,
+        409,
+        ErrorCode.VALIDATION_ERROR,
+        "This policy is being reviewed. You can delete it once the review is delivered."
+      );
+    }
 
-    // Soft delete: set isDeleted flag to true
-    await db.update(contracts).set({ isDeleted: true, updatedAt: new Date() }).where(eq(contracts.id, id));
-
-    request.log.info(`Policy ${id} soft deleted by user ${user.id}`);
+    request.log.info(`Policy ${id} deleted by user ${user.id}`);
 
     return reply.status(200).send({
       success: true,
