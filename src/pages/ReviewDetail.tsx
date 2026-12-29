@@ -165,7 +165,7 @@ export function ReviewDetail() {
 
       {isDelivered && review.assessment && (
         <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <CardHeader className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
             <div>
               <CardTitle>Your written review</CardTitle>
               <CardDescription>Prepared by an insurance professional who reviewed your policy personally</CardDescription>

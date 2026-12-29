@@ -10,14 +10,8 @@ import { homePath, isStaff } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import {
   UserCheck,
-  Shield,
   CheckCircle2,
   ArrowRight,
-  Upload,
-  ClipboardList,
-  FileText,
-  Phone,
-  Lock,
 } from "lucide-react";
 
 const FAQ = [
@@ -76,15 +70,11 @@ export function Home() {
 
       {/* Hero Section */}
       <section className="relative overflow-hidden bg-gradient-to-b from-primary/10 via-background to-background">
-        <div className="container mx-auto px-4 py-24 md:py-32">
+        <div className="container mx-auto px-4 pt-20 pb-12 md:pt-28 md:pb-16">
           <div className="mx-auto max-w-4xl text-center">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border bg-background px-4 py-2 text-sm">
-              <UserCheck className="h-4 w-4 text-primary" />
-              <span>Reviewed by a real person, not a chatbot</span>
-            </div>
             <h1 className="mb-6 text-4xl font-bold tracking-tight sm:text-5xl md:text-6xl">
               Your Homeowner's Policy Has Gaps.
-              <span className="text-primary"> You Just Don't Know It Yet.</span>
+              <span className="block text-primary">You Just Don't Know It Yet.</span>
             </h1>
             <p className="mb-8 text-lg text-muted-foreground sm:text-xl">
               Confusing fine print and options you weren't sure about when you signed up. Most policies have holes that
@@ -105,7 +95,13 @@ export function Home() {
                 </Link>
               )}
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">Written review in 3–5 business days</p>
+            <p className="mt-5 flex flex-col items-center justify-center gap-1 text-muted-foreground sm:flex-row sm:gap-5">
+              <span className="inline-flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-primary" />
+                Reviewed by a real person, not a chatbot
+              </span>
+              <span>Written review in 3–5 business days</span>
+            </p>
           </div>
         </div>
       </section>
@@ -120,40 +116,34 @@ export function Home() {
             </p>
           </div>
 
-          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-4">
+          <ol className="mx-auto grid max-w-6xl gap-10 md:grid-cols-2 lg:grid-cols-4 lg:gap-8">
             {[
               {
-                icon: Upload,
-                title: "1. Upload your policy",
+                title: "Upload your policy",
                 text: "Securely upload the PDF from your carrier. Don't worry about formatting.",
               },
               {
-                icon: ClipboardList,
-                title: "2. Tell us about your situation",
+                title: "Tell us about your situation",
                 text: "A short questionnaire about your property, past claims and what worries you.",
               },
               {
-                icon: FileText,
-                title: "3. Get your written review",
+                title: "Get your written review",
                 text: "Within 3–5 business days, a clear plain-English report lands in your inbox and your account.",
               },
               {
-                icon: Phone,
-                title: "4. Talk it through (optional)",
+                title: "Talk it through (optional)",
                 text: `Add a 30-minute call for ${callPrice} to go over the findings and your next steps.`,
               },
-            ].map(({ icon: Icon, title, text }) => (
-              <Card key={title}>
-                <CardHeader>
-                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                    <Icon className="h-6 w-6 text-primary" />
-                  </div>
-                  <CardTitle>{title}</CardTitle>
-                  <CardDescription>{text}</CardDescription>
-                </CardHeader>
-              </Card>
+            ].map(({ title, text }, i) => (
+              <li key={title} className="border-t border-primary pt-4">
+                <span aria-hidden="true" className="text-5xl leading-none text-primary">
+                  {i + 1}
+                </span>
+                <h3 className="mt-4 mb-2 text-xl">{title}</h3>
+                <p className="text-muted-foreground">{text}</p>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
 
@@ -183,35 +173,34 @@ export function Home() {
               </ul>
             </div>
             <div className="flex items-center justify-center">
-              <div className="relative">
-                <div className="absolute -inset-4 rounded-lg bg-primary/20 blur-2xl" />
-                <Card className="relative">
-                  <CardHeader>
-                    <CardTitle>Example of what a review can flag</CardTitle>
-                    <CardDescription>Illustrative only</CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3">
-                      <p className="text-sm font-medium text-destructive">Possible gap: roof coverage</p>
-                      <p className="text-xs text-muted-foreground">
-                        Roof damage may be paid at depreciated value rather than replacement cost.
-                      </p>
+              <Card className="w-full max-w-lg bg-background shadow-lg">
+                <CardHeader>
+                  <CardTitle className="text-2xl">Example of what a review can flag</CardTitle>
+                  <CardDescription>Illustrative only</CardDescription>
+                </CardHeader>
+                <CardContent className="divide-y">
+                  {[
+                    {
+                      title: "Possible gap: roof coverage",
+                      text: "Roof damage may be paid at depreciated value rather than replacement cost.",
+                      flagged: true,
+                    },
+                    {
+                      title: "Worth asking your carrier",
+                      text: "Whether a separate wind/hail deductible applies, and how it's calculated.",
+                    },
+                    {
+                      title: "Check your limits",
+                      text: "Whether your dwelling limit still matches current rebuilding costs.",
+                    },
+                  ].map(({ title, text, flagged }) => (
+                    <div key={title} className="py-4 first:pt-0 last:pb-0">
+                      <p className={cn("text-lg", flagged && "text-primary")}>{title}</p>
+                      <p className="text-muted-foreground">{text}</p>
                     </div>
-                    <div className="rounded-lg border p-3">
-                      <p className="text-sm font-medium">Worth asking your carrier</p>
-                      <p className="text-xs text-muted-foreground">
-                        Whether a separate wind/hail deductible applies, and how it's calculated.
-                      </p>
-                    </div>
-                    <div className="rounded-lg border p-3">
-                      <p className="text-sm font-medium">Check your limits</p>
-                      <p className="text-xs text-muted-foreground">
-                        Whether your dwelling limit still matches current rebuilding costs.
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
+                  ))}
+                </CardContent>
+              </Card>
             </div>
           </div>
         </div>
@@ -296,14 +285,11 @@ export function Home() {
         <div className="container mx-auto px-4">
           <div className="mx-auto max-w-3xl">
             <h2 className="mb-10 text-center text-3xl font-bold tracking-tight sm:text-4xl">Common questions</h2>
-            <div className="space-y-6">
+            <div className="divide-y">
               {FAQ.map(({ q, a }) => (
-                <div key={q}>
-                  <h3 className="mb-2 flex items-start gap-2 font-semibold">
-                    <Shield className="mt-1 h-4 w-4 shrink-0 text-primary" />
-                    {q}
-                  </h3>
-                  <p className="pl-6 text-muted-foreground">{a}</p>
+                <div key={q} className="py-6">
+                  <h3 className="mb-2 text-xl">{q}</h3>
+                  <p className="text-muted-foreground">{a}</p>
                 </div>
               ))}
             </div>
@@ -315,7 +301,6 @@ export function Home() {
       <section className="bg-primary py-24 text-primary-foreground">
         <div className="container mx-auto px-4">
           <div className="mx-auto max-w-3xl text-center">
-            <Lock className="mx-auto mb-6 h-12 w-12" />
             <h2 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">
               Ready to Know What's Really in Your Policy?
             </h2>

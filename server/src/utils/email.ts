@@ -13,15 +13,19 @@ const frontendOrigin = process.env.FRONTEND_ORIGIN || "http://localhost:5173";
 // Email color constants - matching the app's design system
 // These match the CSS variables from src/index.css
 const EMAIL_COLORS = {
-  primary: "#ef443b", // AnyDesk red - primary color
+  primary: "#b3191f", // the logo red
   primaryForeground: "#ffffff", // white text on primary
   background: "#ffffff", // white - clean main background
-  foreground: "#1a1a1a", // dark gray - text
-  card: "#f8f9fa", // very light gray - cards
-  muted: "#f3f4f6", // muted backgrounds
-  mutedForeground: "#6b7280", // medium gray for readable muted text
-  border: "#e5e7eb", // light gray - borders
+  foreground: "#241718", // near black - text
+  card: "#fcf9f9", // very light - cards
+  muted: "#f7f1f1", // muted backgrounds
+  mutedForeground: "#685556", // medium for readable muted text
+  border: "#eaddde", // light - borders
 } as const;
+
+// The logo's typeface where the mail app has it or can load it, and a similar serif where it can't
+const EMAIL_FONT = "'Cormorant Garamond', Garamond, Georgia, serif";
+const EMAIL_FONT_LINK = `<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">`;
 
 // A PNG, because many mail apps don't show SVG. The alt text stands in when images are blocked.
 const EMAIL_LOGO = `<img src="${frontendOrigin}/logo-white.png" alt="Vetted Coverage" width="216" height="30" style="display: block; margin: 0 auto 16px; border: 0; color: ${EMAIL_COLORS.primaryForeground};">`;
@@ -39,49 +43,50 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        ${EMAIL_FONT_LINK}
         <title>Reset Your Password</title>
       </head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
+      <body style="font-family: ${EMAIL_FONT}; font-weight: 600; font-size: 18px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
           ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">Reset Your Password</h1>
         </div>
         
         <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none;">
-          <p style="font-size: 16px; margin-top: 0; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">Hi ${name},</p>
+          <p style="font-size: 18px; margin-top: 0; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">Hi ${name},</p>
           
-          <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
+          <p style="font-size: 18px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
             We received a request to reset your password for your Vetted Coverage account. If you didn't make this request, you can safely ignore this email.
           </p>
           
-          <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
+          <p style="font-size: 18px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
             To reset your password, click the button below:
           </p>
           
           <div style="text-align: center; margin: 30px 0;">
             <a href="${url}"
-               style="display: inline-block; background: ${EMAIL_COLORS.primary}; color: ${EMAIL_COLORS.primaryForeground}; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">
+               style="display: inline-block; background: ${EMAIL_COLORS.primary}; color: ${EMAIL_COLORS.primaryForeground}; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 18px;">
               Reset Password
             </a>
           </div>
           
-          <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; padding-top: 20px; border-top: 1px solid ${EMAIL_COLORS.border}; line-height: 1.6;">
+          <p style="font-size: 16px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; padding-top: 20px; border-top: 1px solid ${EMAIL_COLORS.border}; line-height: 1.6;">
             This link will expire in 1 hour for security reasons. If you need to reset your password again, you can request a new link from the sign-in page.
           </p>
           
-          <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; line-height: 1.6;">
+          <p style="font-size: 16px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; line-height: 1.6;">
             If the button doesn't work, you can copy and paste this link into your browser:
           </p>
           
-          <p style="font-size: 12px; color: ${EMAIL_COLORS.mutedForeground}; word-break: break-all; background: ${EMAIL_COLORS.muted}; padding: 10px; border-radius: 4px; margin: 10px 0;">
+          <p style="font-size: 15px; color: ${EMAIL_COLORS.mutedForeground}; word-break: break-all; background: ${EMAIL_COLORS.muted}; padding: 10px; border-radius: 4px; margin: 10px 0;">
             ${url}
           </p>
           
-          <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; line-height: 1.6;">
+          <p style="font-size: 16px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; line-height: 1.6;">
             If you have any questions or concerns, feel free to reach out to our support team.
           </p>
           
-          <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; margin-bottom: 0; line-height: 1.6;">
+          <p style="font-size: 16px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; margin-bottom: 0; line-height: 1.6;">
             Best regards,<br>
             The Vetted Coverage Team
           </p>
@@ -141,7 +146,7 @@ function escapeHtml(value: string): string {
 function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: string; url: string }): string {
   const button = cta
     ? `<div style="text-align: center; margin: 30px 0;">
-            <a href="${escapeHtml(cta.url)}" style="display: inline-block; background: ${EMAIL_COLORS.primary}; color: ${EMAIL_COLORS.primaryForeground}; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">${escapeHtml(cta.label)}</a>
+            <a href="${escapeHtml(cta.url)}" style="display: inline-block; background: ${EMAIL_COLORS.primary}; color: ${EMAIL_COLORS.primaryForeground}; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 18px;">${escapeHtml(cta.label)}</a>
           </div>`
     : "";
   return `
@@ -150,17 +155,18 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
       <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        ${EMAIL_FONT_LINK}
         <title>${escapeHtml(title)}</title>
       </head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
+      <body style="font-family: ${EMAIL_FONT}; font-weight: 600; font-size: 18px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
           ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">${escapeHtml(title)}</h1>
         </div>
-        <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none; font-size: 16px; line-height: 1.6;">
+        <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none; font-size: 18px; line-height: 1.6;">
           ${bodyHtml}
           ${button}
-          <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; margin-bottom: 0;">
+          <p style="font-size: 16px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; margin-bottom: 0;">
             Best regards,<br>The Vetted Coverage Team
           </p>
         </div>
