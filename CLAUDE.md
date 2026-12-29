@@ -1,0 +1,111 @@
+# Insurance Analyzer
+
+Customers upload an insurance policy (PDF), pay $250 for a written review by a real person, and can add a 30-minute call
+for $100. AI only writes an optional draft that reviewers see and customers never do.
+
+**This repo is public.** Never commit secrets, customer data, AWS account IDs or personal email addresses.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `src/` | React 19 + Vite + Tailwind + TanStack Query. Includes the landing page. `@/` means `src/` |
+| `server/` | Fastify 5 + Drizzle + better-auth, with its own `package.json` |
+| `server/src/db/` | `schema.ts`, `auth-schema.ts` and `migrations/` |
+| `render.yaml` | Hosting on Render |
+| `docs/DEPLOY.md` | Deploying, service setup and the go-live checklist |
+| `docs/PIVOT_SETUP.md` | Local setup and a manual test script |
+| `docs/TICKETS.md` | Decisions, finished work and backlog. Check it before planning work, and update it after |
+
+`README.md` and the other files in `docs/` mostly describe the original AI-only subscription product. Trust the code over them.
+
+## Commands
+
+```bash
+npm run dev                      # web app on :5173
+npm run build                    # type check and build the web app
+npm run lint                     # has 3 old react-refresh errors; don't add more
+
+cd server
+npm run dev                      # API on :3001
+npm test                         # vitest; in-memory Postgres, no real services
+npm run type-check
+npm run db:generate -- --name x  # write a migration after changing the schema
+npm run db:migrate               # apply migrations to the database in server/.env
+npm run admin:grant -- <email>   # make an existing account an admin
+
+stripe listen --forward-to localhost:3001/api/stripe/webhook   # payments in local development
+```
+
+## Decisions to keep
+
+**One app, one origin.** In production the server also serves the built web app. There was a separate Astro landing site;
+it was removed on purpose because it broke navigation and sign-in.
+
+**Payments** (`server/src/utils/stripe.ts`)
+- Stripe hosted Checkout, with prices sent inline. There are no Stripe products and no publishable key.
+- `fulfillCheckoutSession` is the only place a payment changes app state. The webhook and the check after checkout both
+  call it, so it must stay safe to run twice.
+- Every payment is recorded. One that buys nothing (duplicate, cancelled review, wrong amount) emails the admins to refund it.
+- Refund status is synced from Stripe, never assumed.
+
+**Roles**: `customer`, `reviewer`, `admin`, stored in `user.role`.
+- Reviewers handle the whole queue. Only admins refund and manage people.
+- The role is read from the database on every request, so removing it takes effect immediately.
+- Staff are invited from the People page. There is no admin email list in the settings: sign-up doesn't verify emails, so
+  anyone could register a listed address. Only the first admin needs `admin:grant`.
+- Every `/api/admin` route must use `requireReviewer` or `requireAdmin`, and be listed in `access.test.ts`.
+
+**Policy files (S3)**
+- Private bucket. Uploads go through the server, and downloads use presigned links that last 1 hour. No CORS rule is needed.
+- File keys are made by the server. Every customer route checks who owns the policy.
+- Deleting a policy permanently deletes its PDF but keeps the row, because reviews and payments refer to it. It is refused
+  while a paid review is queued or in progress, and cancels an unpaid one.
+- Get links from `getPolicyDownloadUrl`, which refuses deleted policies.
+
+**Accounts**: resetting a password signs out every device. Google can't be linked to an unverified password account.
+
+**Due dates** count business days, skipping weekends and US federal holidays (`business-days.ts`).
+
+**Rate limits** use `clientIp`. On Render it reads `CF-Connecting-IP`, because clients can fake `X-Forwarded-For`.
+
+**Naming:** the `contracts` table object in the code is the `policies` table in the database.
+
+## Database changes
+
+1. Edit the schema, run `db:generate`, and read the SQL.
+2. Run `db:migrate` locally and test. `migrations.test.ts` fails if a schema change has no migration.
+3. Commit the schema and migration together.
+
+- The old version keeps running while a migration is applied. Add things in one release; remove or rename them in a later one.
+- Never edit a migration that has been applied, and never use `db:push` on a shared or live database.
+
+## Deploying
+
+- **Merging to `master` deploys to Render automatically.** Nothing runs the tests first, so run `npm test` in `server/`
+  and `npm run build` before merging. Work on a branch and open a pull request.
+- Render builds, runs `db:migrate`, then switches over. If the build or migration fails, the old version stays up.
+- **`render.yaml` changes don't apply by themselves**, because blueprint auto-sync is off. After merging, run
+  `render blueprints plan <id>`, read the changes, then `render blueprints approve <id>`. A sync can deploy an older
+  commit, so check which commit is live afterwards.
+- Secrets are set in the Render dashboard (`sync: false` in `render.yaml`), not in the repo.
+- The Render workspace also holds unrelated services. Only touch the `insurance-*` ones.
+
+| | Local | Live |
+| --- | --- | --- |
+| Database | Neon | Render Postgres |
+| Files | development bucket, us-east-1 | production bucket, us-east-2 |
+| AWS key | reaches only the development bucket | reaches only the production bucket |
+| Stripe | test keys, `stripe listen` | test keys, for now, with its own webhook endpoint |
+
+Each AWS key belongs to its own IAM user that can only read, add and delete files in its bucket. Create buckets with
+`scripts/setup-s3.sh`. Accounts and data are not shared between local and live.
+
+## Before real customers
+
+- Domain, then a verified Resend domain. Until then emails only reach the Resend account owner.
+- Email verification at sign-up (T31), which needs the Resend domain.
+- Live Stripe keys and webhook, and T19.
+- Final disclaimer wording (`src/components/Disclaimer.tsx`).
+- Restrict the Render database, which currently accepts connections from any address with the password.
+- Delete test accounts and data.
