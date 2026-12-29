@@ -27,3 +27,7 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+
+# Local to one machine
+.claude/worktrees/
+.impeccable/config.local.json

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* Design tooling, not part of the site */
+@source not "../.claude";
 
 @font-face {
   font-family: "Cormorant Garamond";
