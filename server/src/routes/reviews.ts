@@ -66,6 +66,7 @@ function toCustomerReview(
     completedAt: iso(review.completedAt),
     // The written assessment is only exposed once the reviewer has delivered it.
     assessment: delivered ? (review.assessment ?? undefined) : undefined,
+    assessmentUpdatedAt: delivered ? iso(review.assessmentUpdatedAt) : undefined,
     callPaid: !!review.callPaidAt,
     callPaidAt: iso(review.callPaidAt),
     bookingUrl: review.callPaidAt && appConfig.callBookingUrl ? appConfig.callBookingUrl : undefined,
