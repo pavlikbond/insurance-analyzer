@@ -134,6 +134,15 @@ export function useAdminDeliver(id: string) {
   });
 }
 
+export function useAdminPublish(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { assessment: string; notify: boolean }) =>
+      apiRequest<{ success: boolean }>(`/admin/reviews/${id}/publish`, { method: "POST", body: JSON.stringify(data) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.adminDetail(id) }),
+  });
+}
+
 export function useAdminRefund(id: string) {
   const queryClient = useQueryClient();
   return useMutation({

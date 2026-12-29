@@ -8,7 +8,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StatusChip } from "@/components/ui/status-chip";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { Disclaimer } from "@/components/Disclaimer";
-import { exportMarkdownToPDF } from "@/lib/pdf-export";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ReviewStatus } from "@/types/review";
@@ -71,6 +70,8 @@ export function ReviewDetail() {
     setIsExporting(true);
     try {
       const base = review.policy?.originalFileName.replace(/\.[^/.]+$/, "") ?? "policy";
+      // Loaded on demand to keep the PDF libraries out of the main bundle
+      const { exportMarkdownToPDF } = await import("@/lib/pdf-export");
       await exportMarkdownToPDF(review.assessment, `${base}_review.pdf`);
     } catch {
       toast.error("Failed to export PDF. Please try again.");
@@ -168,6 +169,11 @@ export function ReviewDetail() {
             <div>
               <CardTitle>Your written review</CardTitle>
               <CardDescription>Prepared by an insurance professional who reviewed your policy personally</CardDescription>
+              {review.assessmentUpdatedAt && (
+                <p className="mt-1 text-sm font-medium">
+                  Updated on {new Date(review.assessmentUpdatedAt).toLocaleDateString()}
+                </p>
+              )}
             </div>
             <Button variant="outline" onClick={handleDownloadPdf} disabled={isExporting}>
               <Download className="mr-2 h-4 w-4" />

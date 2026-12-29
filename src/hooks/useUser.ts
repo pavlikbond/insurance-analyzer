@@ -10,6 +10,8 @@ export function useUser() {
     queryKey: ["user", "me"],
     queryFn: () => apiRequest<User>("/user/me"),
     enabled: isAuthenticated,
+    // The role decides what people see, so look again whenever they come back to the tab
+    refetchOnWindowFocus: "always",
   });
 }
 

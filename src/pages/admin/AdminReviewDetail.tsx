@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Download, Loader2, Send, Sparkles } from "lucide-react";
 import {
   useAdminAiDraft,
-  useAdminDeliver, useAdminRefund,
+  useAdminDeliver, useAdminPublish, useAdminRefund,
   useAdminReview,
   useAdminSaveReview,
 } from "@/hooks/useReviews";
@@ -15,8 +15,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { StatusChip } from "@/components/ui/status-chip";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownContent } from "@/components/MarkdownContent";
+import { ReviewEditor } from "@/components/editor/ReviewEditor";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { tablesToLists } from "@/lib/markdown-tables";
 import {
   Dialog,
   DialogContent,
@@ -36,6 +38,10 @@ export function AdminReviewDetail() {
   const aiDraft = useAdminAiDraft(id);
   const deliver = useAdminDeliver(id);
   const refund = useAdminRefund(id);
+  const publish = useAdminPublish(id);
+  const [editing, setEditing] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [notify, setNotify] = useState(true);
 
   const handleRefund = async (kind: "review" | "call") => {
     const what = kind === "review" ? "the review fee" : "the call add-on";
@@ -63,6 +69,10 @@ export function AdminReviewDetail() {
     }
   }, [review, loadedFor]);
 
+  const loaded = !!review && loadedFor === review.id;
+  const dirty = loaded && (assessment !== review.assessment || notes !== review.reviewerNotes);
+  useUnsavedChangesWarning(dirty);
+
   if (isLoading) return <div className="py-8 text-center">Loading review...</div>;
   if (!review) {
     return (
@@ -76,7 +86,6 @@ export function AdminReviewDetail() {
   }
 
   const isDelivered = review.status === "completed";
-  const dirty = assessment !== review.assessment || notes !== review.reviewerNotes;
 
   const handleSave = async () => {
     try {
@@ -101,10 +110,40 @@ export function AdminReviewDetail() {
       // Save first so what the customer receives is exactly what's on screen.
       await save.mutateAsync({ assessment, reviewerNotes: notes });
       await deliver.mutateAsync();
+      setEditing(false); // inserting the AI draft turns it on; a delivered review opens read-only
       setConfirmOpen(false);
       toast.success("Review delivered and customer emailed");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to deliver");
+    }
+  };
+
+  const published = review.publishedAssessment ?? "";
+  const hasChanges = isDelivered && assessment !== published;
+  // A delivered review opens read-only unless there is a draft to continue.
+  const showEditor = !isDelivered || editing || hasChanges;
+
+  const handlePublish = async () => {
+    try {
+      // Save first so internal notes aren't lost, and the draft survives if publishing fails.
+      await save.mutateAsync({ assessment, reviewerNotes: notes });
+      await publish.mutateAsync({ assessment, notify });
+      setPublishOpen(false);
+      setEditing(false);
+      toast.success(notify ? "Update published and customer emailed" : "Update published");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to publish");
+    }
+  };
+
+  const handleDiscard = async () => {
+    if (!window.confirm("Discard your unpublished changes?")) return;
+    try {
+      await save.mutateAsync({ assessment: published, reviewerNotes: notes });
+      setAssessment(published);
+      setEditing(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to discard changes");
     }
   };
 
@@ -208,34 +247,23 @@ export function AdminReviewDetail() {
             <CardHeader>
               <CardTitle>Written review</CardTitle>
               <CardDescription>
-                Markdown. This is exactly what the customer sees once you deliver it
-                {isDelivered ? " (already delivered: edits are visible to them immediately)" : ""}.
+                {isDelivered
+                  ? "Delivered. The customer only sees your changes once you publish them."
+                  : "This is exactly what the customer sees once you deliver it."}
               </CardDescription>
+              {hasChanges && <Badge variant="secondary" className="w-fit">Unpublished changes</Badge>}
             </CardHeader>
             <CardContent className="space-y-4">
-              <Tabs defaultValue="write">
-                <TabsList>
-                  <TabsTrigger value="write">Write</TabsTrigger>
-                  <TabsTrigger value="preview">Preview</TabsTrigger>
-                </TabsList>
-                <TabsContent value="write">
-                  <Textarea
-                    value={assessment}
-                    onChange={(e) => setAssessment(e.target.value)}
-                    className="min-h-[420px] font-mono text-sm"
-                    placeholder="## Summary&#10;&#10;..."
-                  />
-                </TabsContent>
-                <TabsContent value="preview">
-                  <div className="min-h-[420px] rounded-md border p-4">
-                    {assessment.trim() ? (
-                      <MarkdownContent content={assessment} />
-                    ) : (
-                      <p className="text-sm text-muted-foreground">Nothing to preview yet.</p>
-                    )}
-                  </div>
-                </TabsContent>
-              </Tabs>
+              {!showEditor && (
+                <div className="rounded-md border p-4">
+                  <MarkdownContent content={published} />
+                </div>
+              )}
+              {loaded && (
+                <div className={cn(!showEditor && "hidden")}>
+                  <ReviewEditor key={review.id} label="Written review" value={assessment} onChange={setAssessment} />
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="notes">Internal notes (never shown to the customer)</Label>
@@ -252,6 +280,28 @@ export function AdminReviewDetail() {
                     Deliver to customer
                   </Button>
                 )}
+                {!showEditor && <Button onClick={() => setEditing(true)}>Edit review</Button>}
+                {isDelivered && showEditor && (
+                  <>
+                    <Button
+                      onClick={() => {
+                        setNotify(true);
+                        setPublishOpen(true);
+                      }}
+                      disabled={!hasChanges || !assessment.trim() || publish.isPending}
+                    >
+                      <Send className="mr-2 h-4 w-4" />
+                      Publish update
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={hasChanges ? handleDiscard : () => setEditing(false)}
+                      disabled={save.isPending || publish.isPending}
+                    >
+                      {hasChanges ? "Discard changes" : "Cancel editing"}
+                    </Button>
+                  </>
+                )}
                 {canRefund && review.paidAt && review.status !== "cancelled" && (
                   <Button variant="outline" onClick={() => handleRefund("review")} disabled={refund.isPending}>
                     Refund review fee
@@ -265,6 +315,28 @@ export function AdminReviewDetail() {
               </div>
             </CardContent>
           </Card>
+
+          {review.versions.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Published versions</CardTitle>
+                <CardDescription>Everything the customer has been able to read.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {review.versions.map((v) => (
+                  <details key={v.version} className="rounded-md border p-3">
+                    <summary className="cursor-pointer text-sm">
+                      Version {v.version} · {new Date(v.publishedAt).toLocaleString()}
+                      {v.publishedBy && ` · ${v.publishedBy}`}
+                    </summary>
+                    <div className="mt-3 max-h-[420px] overflow-y-auto border-t pt-3">
+                      <MarkdownContent content={v.assessment} />
+                    </div>
+                  </details>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader>
@@ -295,7 +367,9 @@ export function AdminReviewDetail() {
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      setAssessment((current) => (current.trim() ? `${current}\n\n---\n\n${review.aiDraft}` : review.aiDraft!));
+                      const draft = tablesToLists(review.aiDraft!);
+                      setEditing(true);
+                      setAssessment((current) => (current.trim() ? `${current}\n\n---\n\n${draft}` : draft));
                       toast.success("Draft added to the written review. Edit it before delivering.");
                     }}
                   >
@@ -308,13 +382,37 @@ export function AdminReviewDetail() {
         </div>
       </div>
 
+      <Dialog open={publishOpen} onOpenChange={setPublishOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Publish this update?</DialogTitle>
+            <DialogDescription>
+              The customer will see the new text straight away, marked with today's date. Internal notes are not
+              published.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+            Email the customer about this update
+          </label>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPublishOpen(false)} disabled={publish.isPending}>
+              Cancel
+            </Button>
+            <Button onClick={handlePublish} disabled={publish.isPending || save.isPending}>
+              {publish.isPending ? "Publishing..." : "Publish update"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Deliver this review?</DialogTitle>
             <DialogDescription>
-              The customer will be emailed a link to the written review. You can still edit it afterwards, but they won't
-              be notified of changes.
+              The customer will be emailed a link to the written review. You can still edit it afterwards and publish
+              updates.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { count, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, exists, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { ROLES, STAFF_ROLES, staffInvitations, user } from "../db/auth-schema.js";
+import { contracts, humanReviews } from "../db/schema.js";
 import { requireAdmin } from "../middleware/auth.js";
 import { ErrorCode } from "../types/index.js";
 import { sendInvitationEmail } from "../utils/email.js";
@@ -59,6 +60,11 @@ async function listPeople(request: FastifyRequest, reply: FastifyReply) {
       emailVerified: user.emailVerified,
       role: user.role,
       createdAt: user.createdAt,
+      // Staff can't see their own policies and reviews, so admins are told before promoting an account that has some
+      hasOwnData: sql<boolean>`${or(
+        exists(db.select().from(contracts).where(and(eq(contracts.userId, user.id), eq(contracts.isDeleted, false)))),
+        exists(db.select().from(humanReviews).where(eq(humanReviews.userId, user.id)))
+      )}`,
     })
     .from(user)
     .where(where)

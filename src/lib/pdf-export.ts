@@ -1,16 +1,253 @@
 import jsPDF from "jspdf";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { PhrasingContent, Root, RootContent } from "mdast";
 
-interface PDFElement {
-  type: "heading" | "paragraph" | "list" | "code" | "blockquote" | "horizontalRule";
-  level?: number; // For headings (1-6)
-  text?: string; // Optional - not needed for lists and horizontalRule
-  items?: PDFListItem[]; // For lists
-  ordered?: boolean; // For lists
+/** A piece of text with one style */
+interface Run {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  mono?: boolean;
+  href?: string;
 }
 
-interface PDFListItem {
-  text: string;
-  level: number; // Nesting level (0 = top level, 1 = nested, etc.)
+const PAGE_WIDTH = 210; // A4, mm
+const PAGE_HEIGHT = 297;
+const MARGIN = 20;
+const HEADING_SIZES = [18, 15, 13, 12, 11, 11];
+const BODY_SIZE = 11;
+const GAP = 3;
+
+/** The standard PDF fonts only cover Latin-1; swap common characters outside it for lookalikes. */
+function cleanTextForPDF(text: string): string {
+  return text
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u00A0\t]/g, " ")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2014/g, "--")
+    .replace(/[\u2013\u2212\u2022]/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/\u2192/g, "->")
+    .replace(/\u2264/g, "<=")
+    .replace(/\u2265/g, ">=")
+    .replace(/[^\n\x20-\x7E\xA1-\xFF\u20AC]/gu, "?");
+}
+
+/** Inline markdown to styled runs. A run of "\n" is a forced line break. */
+function toRuns(nodes: PhrasingContent[], style: Omit<Run, "text"> = {}): Run[] {
+  return nodes.flatMap((node): Run[] => {
+    switch (node.type) {
+      case "text":
+        // A single newline in the source is a space, as on the web page
+        return [{ ...style, text: node.value.replace(/\s*\n\s*/g, " ") }];
+      case "strong":
+        return toRuns(node.children, { ...style, bold: true });
+      case "emphasis":
+        return toRuns(node.children, { ...style, italic: true });
+      case "link": {
+        const href = /^(https?:|mailto:)/i.test(node.url) ? node.url : undefined;
+        return toRuns(node.children, { ...style, href });
+      }
+      case "inlineCode":
+        return [{ ...style, mono: true, text: node.value }];
+      case "html":
+        return [{ ...style, text: node.value }];
+      case "break":
+        return [{ ...style, text: "\n" }];
+      case "image":
+        return [{ ...style, text: node.alt ?? "" }];
+      default:
+        return "children" in node ? toRuns(node.children as PhrasingContent[], style) : [];
+    }
+  });
+}
+
+/**
+ * Lay out a markdown review as a text PDF. It reads markdown with the same parser as the web page
+ * (react-markdown), so both show the same formatting.
+ */
+export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement): jsPDF {
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  let y = MARGIN;
+
+  // Logo at the top of the first page
+  if (logo) {
+    const width = 50;
+    const height = (width * logo.naturalHeight) / logo.naturalWidth;
+    pdf.addImage(logo, "PNG", MARGIN, MARGIN - 5, width, height, undefined, "FAST");
+    y += height + 6;
+  }
+
+  const setStyle = (run: Omit<Run, "text">, size: number) => {
+    const style = run.bold && run.italic ? "bolditalic" : run.bold ? "bold" : run.italic ? "italic" : "normal";
+    pdf.setFont(run.mono ? "courier" : "helvetica", style);
+    pdf.setFontSize(size);
+    if (run.href) pdf.setTextColor(29, 78, 216);
+    else pdf.setTextColor(26, 26, 26);
+  };
+
+  const lineHeightFor = (size: number) => size * 0.5;
+
+  // pdf.text() draws without kerning, so measure without it too; otherwise the gaps between words drift
+  const widthOf = (text: string) =>
+    (pdf.getStringUnitWidth(text, { kerning: {} }) * pdf.getFontSize()) / pdf.internal.scaleFactor;
+
+  const ensureRoom = (height: number) => {
+    if (y + height > PAGE_HEIGHT - MARGIN) {
+      pdf.addPage();
+      y = MARGIN;
+    }
+  };
+
+  /** Word-wraps styled runs between `x` and the right margin. `marker` is a bullet or number left of the first line. */
+  const writeRuns = (runs: Run[], x: number, size: number, marker?: { text: string; x: number }) => {
+    const width = PAGE_WIDTH - MARGIN - x;
+    const lineHeight = lineHeightFor(size);
+    let line: (Run & { width: number })[] = [];
+    let used = 0;
+    let pendingMarker = marker;
+
+    const flush = () => {
+      ensureRoom(lineHeight);
+      if (pendingMarker) {
+        setStyle({}, size);
+        pdf.text(pendingMarker.text, pendingMarker.x, y);
+        pendingMarker = undefined;
+      }
+      let cursor = x;
+      for (const piece of line) {
+        setStyle(piece, size);
+        pdf.text(piece.text, cursor, y);
+        if (piece.href) {
+          pdf.setDrawColor(29, 78, 216);
+          pdf.setLineWidth(0.2);
+          pdf.line(cursor, y + 0.8, cursor + piece.width, y + 0.8);
+          pdf.link(cursor, y - lineHeight * 0.75, piece.width, lineHeight, { url: piece.href });
+        }
+        cursor += piece.width;
+      }
+      y += lineHeight;
+      line = [];
+      used = 0;
+    };
+
+    const add = (run: Run, text: string) => {
+      setStyle(run, size);
+      const textWidth = widthOf(text);
+      line.push({ ...run, text, width: textWidth });
+      used += textWidth;
+    };
+
+    for (const run of runs) {
+      if (run.text === "\n") {
+        flush();
+        continue;
+      }
+      for (const word of cleanTextForPDF(run.text).split(/( +)/)) {
+        if (!word) continue;
+        setStyle(run, size);
+        const isSpace = word.startsWith(" ");
+        if (used + widthOf(word) > width) {
+          if (isSpace) {
+            flush();
+            continue;
+          }
+          if (used > 0) flush();
+          // A single word wider than the page (e.g. a long address) is split
+          setStyle(run, size);
+          if (widthOf(word) > width) {
+            let rest = word;
+            while (rest) {
+              setStyle(run, size);
+              let end = rest.length;
+              while (end > 1 && widthOf(rest.slice(0, end)) > width) end--;
+              add(run, rest.slice(0, end));
+              rest = rest.slice(end);
+              if (rest) flush();
+            }
+            continue;
+          }
+        }
+        if (isSpace && used === 0) continue;
+        add(run, word);
+      }
+    }
+    if (line.length || pendingMarker) flush();
+  };
+
+  interface Context {
+    x: number;
+    italic?: boolean;
+    tight?: boolean;
+    marker?: { text: string; x: number };
+  }
+
+  const writeBlock = (node: RootContent, context: Context) => {
+    const { x, italic, marker } = context;
+    const gap = context.tight ? 1 : GAP;
+    switch (node.type) {
+      case "heading": {
+        const size = HEADING_SIZES[node.depth - 1];
+        if (y > MARGIN) y += GAP;
+        // Don't leave a heading alone at the bottom of a page
+        ensureRoom(lineHeightFor(size) + 2 * lineHeightFor(BODY_SIZE));
+        writeRuns(toRuns(node.children, { bold: true, italic }), x, size, marker);
+        y += GAP - 1;
+        break;
+      }
+      case "paragraph":
+        writeRuns(toRuns(node.children, { italic }), x, BODY_SIZE, marker);
+        y += gap;
+        break;
+      case "list": {
+        const tight = !node.spread && node.children.every((item) => !item.spread);
+        node.children.forEach((item, i) => {
+          const text = node.ordered ? `${(node.start ?? 1) + i}.` : "-";
+          const indent = node.ordered ? 8 : 6;
+          const itemMarker = { text, x: x + 1 };
+          if (!item.children.length) writeRuns([], x + indent, BODY_SIZE, itemMarker);
+          item.children.forEach((child, n) =>
+            writeBlock(child, { x: x + indent, italic, tight, marker: n === 0 ? itemMarker : undefined })
+          );
+        });
+        if (tight) y += GAP - 1;
+        break;
+      }
+      case "blockquote":
+        node.children.forEach((child) => writeBlock(child, { x: x + 5, italic: true }));
+        break;
+      case "code": {
+        setStyle({ mono: true }, 10);
+        const width = PAGE_WIDTH - MARGIN - x;
+        for (const source of cleanTextForPDF(node.value).split("\n")) {
+          for (const text of pdf.splitTextToSize(source || " ", width) as string[]) {
+            ensureRoom(lineHeightFor(10));
+            setStyle({ mono: true }, 10);
+            pdf.text(text, x, y);
+            y += lineHeightFor(10);
+          }
+        }
+        y += gap;
+        break;
+      }
+      case "thematicBreak":
+        ensureRoom(GAP * 2);
+        pdf.setDrawColor(200, 200, 200);
+        pdf.setLineWidth(0.3);
+        pdf.line(x, y - 2, PAGE_WIDTH - MARGIN, y - 2);
+        y += 5;
+        break;
+      case "html":
+        writeRuns([{ text: node.value.replace(/\s*\n\s*/g, " "), italic }], x, BODY_SIZE, marker);
+        y += gap;
+        break;
+    }
+  };
+
+  const tree: Root = fromMarkdown(markdown);
+  tree.children.forEach((node) => writeBlock(node, { x: MARGIN }));
+  return pdf;
 }
 
 /**
@@ -19,364 +256,14 @@ interface PDFListItem {
  * @param filename - The filename for the PDF
  */
 export async function exportMarkdownToPDF(markdownContent: string, filename: string): Promise<void> {
-  const pdf = new jsPDF({
-    orientation: "portrait",
-    unit: "mm",
-    format: "a4",
-  });
-
-  // Ensure proper font is set for all text
-  pdf.setFont("helvetica");
-
-  // Parse markdown into structured elements
-  const elements = parseMarkdown(markdownContent);
-
-  // PDF settings
-  const pageWidth = 210; // A4 width in mm
-  const pageHeight = 297; // A4 height in mm
-  const margin = 20;
-  const maxWidth = pageWidth - 2 * margin;
-  let yPosition = margin;
-  const lineHeight = 6;
-  const paragraphSpacing = 3;
-
-  // Logo at the top of the first page. The review still downloads if the image can't be loaded.
+  // The review still downloads if the logo can't be loaded
+  let logo: HTMLImageElement | undefined = new Image();
+  logo.src = "/logo-red.png";
   try {
-    const logo = new Image();
-    logo.src = "/logo-red.png";
     await logo.decode();
-    const logoWidth = 50;
-    const logoHeight = (logoWidth * logo.naturalHeight) / logo.naturalWidth;
-    pdf.addImage(logo, "PNG", margin, margin - 5, logoWidth, logoHeight, undefined, "FAST");
-    yPosition += logoHeight + 6;
   } catch (error) {
     console.warn("Could not add the logo to the PDF", error);
+    logo = undefined;
   }
-
-  // Process each element
-  for (let elementIndex = 0; elementIndex < elements.length; elementIndex++) {
-    const element = elements[elementIndex];
-    // Check if we need a new page
-    if (yPosition > pageHeight - margin - 20) {
-      pdf.addPage();
-      yPosition = margin;
-    }
-
-    switch (element.type) {
-      case "heading": {
-        const headingSize = 18 - (element.level || 1) * 2;
-        pdf.setFontSize(headingSize);
-        pdf.setFont("helvetica", "bold");
-        const cleanedHeading = cleanTextForPDF(element.text || "");
-        const headingText = pdf.splitTextToSize(cleanedHeading, maxWidth);
-        pdf.text(headingText, margin, yPosition);
-        yPosition += headingText.length * (headingSize * 0.35) + paragraphSpacing;
-        break;
-      }
-
-      case "paragraph": {
-        pdf.setFontSize(11);
-        pdf.setFont("helvetica", "normal");
-        const cleanedParagraph = cleanTextForPDF(element.text || "");
-        const paragraphText = pdf.splitTextToSize(cleanedParagraph, maxWidth);
-        pdf.text(paragraphText, margin, yPosition);
-        yPosition += paragraphText.length * lineHeight + paragraphSpacing;
-        break;
-      }
-
-      case "list":
-        pdf.setFontSize(11);
-        pdf.setFont("helvetica", "normal");
-        if (element.items) {
-          for (let i = 0; i < element.items.length; i++) {
-            if (yPosition > pageHeight - margin - 20) {
-              pdf.addPage();
-              yPosition = margin;
-            }
-            const item = element.items[i];
-            // Calculate indentation: 10mm per nesting level (level 0 = no extra indent, level 1 = 10mm, etc.)
-            const indentAmount = item.level * 10; // 10mm indent per nesting level
-            const indent = margin + indentAmount;
-            const itemWidth = maxWidth - indentAmount;
-
-            // Determine prefix based on list type and level
-            let prefix = "";
-            if (element.ordered) {
-              // For ordered lists, use numbers
-              prefix = `${i + 1}. `;
-            } else {
-              // For unordered lists, use simple ASCII characters for better compatibility
-              const bullets = ["-", "-", "-", "-"]; // Use simple dash for all levels
-              prefix = `${bullets[Math.min(item.level, bullets.length - 1)]} `;
-            }
-
-            // Clean the text and ensure proper encoding
-            const cleanedText = cleanTextForPDF(item.text);
-            const fullText = prefix + cleanedText;
-            const listLines = pdf.splitTextToSize(fullText, itemWidth);
-            pdf.text(listLines, indent, yPosition);
-            yPosition += listLines.length * lineHeight + 1;
-          }
-        }
-        // Only add spacing after list if not the last element
-        if (elementIndex < elements.length - 1) {
-          yPosition += paragraphSpacing;
-        }
-        break;
-
-      case "code": {
-        pdf.setFontSize(10);
-        pdf.setFont("courier", "normal");
-        const cleanedCode = cleanTextForPDF(element.text || "");
-        const codeLines = pdf.splitTextToSize(cleanedCode, maxWidth);
-        pdf.text(codeLines, margin, yPosition);
-        yPosition += codeLines.length * lineHeight + paragraphSpacing;
-        break;
-      }
-
-      case "blockquote": {
-        pdf.setFontSize(11);
-        pdf.setFont("helvetica", "italic");
-        const cleanedQuote = cleanTextForPDF(element.text || "");
-        const quoteLines = pdf.splitTextToSize(cleanedQuote, maxWidth - 10);
-        pdf.text(quoteLines, margin + 5, yPosition);
-        yPosition += quoteLines.length * lineHeight + paragraphSpacing;
-        break;
-      }
-
-      case "horizontalRule":
-        pdf.setDrawColor(200, 200, 200);
-        pdf.line(margin, yPosition, pageWidth - margin, yPosition);
-        yPosition += 5; // Reduced from 10
-        break;
-    }
-  }
-
-  // Download PDF
-  pdf.save(filename);
-}
-
-/**
- * Parse markdown into structured elements for PDF generation
- */
-function parseMarkdown(markdown: string): PDFElement[] {
-  const elements: PDFElement[] = [];
-  const lines = markdown.split("\n");
-  let inCodeBlock = false;
-  let codeBlockContent: string[] = [];
-  let inList = false;
-  let listItems: PDFListItem[] = [];
-  let listOrdered = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    const originalLine = lines[i];
-
-    // Handle code blocks
-    if (line.startsWith("```")) {
-      if (inCodeBlock) {
-        // End code block
-        if (codeBlockContent.length > 0) {
-          elements.push({
-            type: "code",
-            text: codeBlockContent.join("\n"),
-          });
-        }
-        codeBlockContent = [];
-        inCodeBlock = false;
-      } else {
-        // Start code block
-        inCodeBlock = true;
-      }
-      continue;
-    }
-
-    if (inCodeBlock) {
-      codeBlockContent.push(originalLine);
-      continue;
-    }
-
-    // Handle headers
-    if (line.startsWith("#")) {
-      // Close any open list
-      if (inList) {
-        elements.push({
-          type: "list",
-          items: listItems,
-          ordered: listOrdered,
-          text: "", // Required by interface but not used for lists
-        });
-        listItems = [];
-        inList = false;
-      }
-
-      const match = line.match(/^(#+)\s+(.+)$/);
-      if (match) {
-        const level = match[1].length;
-        const text = stripMarkdown(match[2]);
-        elements.push({
-          type: "heading",
-          level: Math.min(level, 6),
-          text: text,
-        });
-      }
-      continue;
-    }
-
-    // Handle horizontal rules
-    if (line === "---" || line === "***") {
-      if (inList) {
-        elements.push({
-          type: "list",
-          items: listItems,
-          ordered: listOrdered,
-        });
-        listItems = [];
-        inList = false;
-      }
-      elements.push({ type: "horizontalRule", text: "" }); // Required by interface but not used
-      continue;
-    }
-
-    // Handle lists (including nested lists)
-    // Use originalLine (not trimmed) to preserve indentation for nested lists
-    const unorderedMatchOriginal = originalLine.match(/^(\s*)[*-]\s+(.+)$/);
-    const orderedMatchOriginal = originalLine.match(/^(\s*)\d+\.\s+(.+)$/);
-
-    if (unorderedMatchOriginal || orderedMatchOriginal) {
-      const isOrdered = !!orderedMatchOriginal;
-      const match = unorderedMatchOriginal || orderedMatchOriginal;
-      const leadingWhitespace = match![1];
-      // Count spaces (tabs count as 4 spaces for markdown)
-      const indent = leadingWhitespace.replace(/\t/g, "    ").length;
-      // Standard markdown uses 2 spaces per level, but also support 4
-      // Calculate level: 0-1 spaces = level 0, 2-3 spaces = level 1, 4-5 = level 2, etc.
-      // For 4-space indentation: 0-3 = level 0, 4-7 = level 1, 8-11 = level 2, etc.
-      const spacesPerLevel = indent >= 4 && indent % 4 === 0 ? 4 : 2;
-      const level = Math.max(0, Math.floor(indent / spacesPerLevel));
-      const itemText = stripMarkdown(unorderedMatchOriginal ? unorderedMatchOriginal[2] : orderedMatchOriginal![2]);
-
-      if (!inList || listOrdered !== isOrdered) {
-        if (inList) {
-          elements.push({
-            type: "list",
-            items: listItems,
-            ordered: listOrdered,
-            text: "", // Required by interface but not used for lists
-          });
-        }
-        listItems = [];
-        listOrdered = isOrdered;
-        inList = true;
-      }
-      listItems.push({
-        text: itemText,
-        level: level,
-      });
-      continue;
-    } else {
-      // Close list if we're not in a list item anymore
-      if (inList) {
-        elements.push({
-          type: "list",
-          items: listItems,
-          ordered: listOrdered,
-          text: "", // Required by interface but not used for lists
-        });
-        listItems = [];
-        inList = false;
-      }
-    }
-
-    // Handle blockquotes
-    if (line.startsWith(">")) {
-      const quoteText = stripMarkdown(line.substring(1).trim());
-      elements.push({
-        type: "blockquote",
-        text: quoteText,
-      });
-      continue;
-    }
-
-    // Handle regular paragraphs
-    if (line) {
-      const cleanText = stripMarkdown(line);
-      if (cleanText && cleanText.trim()) {
-        elements.push({
-          type: "paragraph",
-          text: cleanText,
-        });
-      }
-    }
-    // Skip empty lines - don't add spacing paragraphs
-  }
-
-  // Close any remaining list or code block
-  if (inList && listItems.length > 0) {
-    elements.push({
-      type: "list",
-      items: listItems,
-      ordered: listOrdered,
-      text: "", // Required by interface but not used for lists
-    });
-  }
-
-  if (inCodeBlock && codeBlockContent.length > 0) {
-    elements.push({
-      type: "code",
-      text: codeBlockContent.join("\n"),
-    });
-  }
-
-  return elements;
-}
-
-/**
- * Clean text for PDF output - removes problematic characters and ensures proper encoding
- */
-function cleanTextForPDF(text: string): string {
-  return (
-    text
-      // Remove zero-width characters
-      .replace(/[\u200B-\u200D\uFEFF]/g, "")
-      // Replace non-breaking spaces with regular spaces
-      .replace(/\u00A0/g, " ")
-      // Replace smart quotes with regular quotes
-      .replace(/[\u2018\u2019]/g, "'")
-      .replace(/[\u201C\u201D]/g, '"')
-      // Replace em dashes and en dashes with regular dashes
-      .replace(/\u2014/g, "--")
-      .replace(/\u2013/g, "-")
-      // Replace ellipsis with three periods
-      .replace(/\u2026/g, "...")
-      // Remove any other problematic Unicode characters
-      .replace(/[\u2022]/g, "-") // Bullet to dash
-      .trim()
-  );
-}
-
-/**
- * Strip markdown formatting and return plain text
- * Also cleans up any problematic characters
- */
-function stripMarkdown(text: string): string {
-  return (
-    text
-      // Remove inline code
-      .replace(/`([^`]+)`/g, "$1")
-      // Remove bold
-      .replace(/\*\*(.*?)\*\*/g, "$1")
-      .replace(/__(.*?)__/g, "$1")
-      // Remove italic
-      .replace(/\*(.*?)\*/g, "$1")
-      .replace(/_(.*?)_/g, "$1")
-      // Remove links but keep text
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      // Remove images
-      .replace(/!\[([^\]]*)\]\([^)]+\)/g, "")
-      // Clean up any remaining markdown-like syntax
-      .replace(/^#{1,6}\s+/gm, "") // Remove header markers
-      .replace(/^>\s+/gm, "") // Remove blockquote markers
-      .trim()
-  );
+  buildMarkdownPdf(markdownContent, logo).save(filename);
 }

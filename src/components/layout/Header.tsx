@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { User, Settings, LogOut } from "lucide-react";
 import { useReturnPath } from "@/hooks/useReturnPath";
 import { withReturnPath } from "@/lib/return-path";
+import { homePath } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 // Reusable navigation link styles
@@ -26,9 +27,15 @@ const mobileNavLink = "block px-4 py-2 rounded-md hover:bg-accent transition-col
 const mobileNavLinkPrimary =
   "block px-4 py-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer";
 
-// Extra pages for reviewers and admins
-const REVIEWER_LINKS = [{ to: "/admin/reviews", label: "Reviewer" }];
+// The signed-in menu. Staff get their workspace instead of the customer pages.
+const CUSTOMER_LINKS = [
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/policies", label: "Policies" },
+  { to: "/reviews", label: "Reviews" },
+];
+const REVIEWER_LINKS = [{ to: "/admin/reviews", label: "Queue" }];
 const ADMIN_LINKS = [...REVIEWER_LINKS, { to: "/admin/people", label: "People" }];
+const LINKS_BY_ROLE = { customer: CUSTOMER_LINKS, reviewer: REVIEWER_LINKS, admin: ADMIN_LINKS };
 
 // Landing page sections, shown to signed-out visitors
 const SECTION_LINKS = [
@@ -41,7 +48,8 @@ export function Header() {
   const { user: authUser, isAuthenticated, isLoading } = useAuth();
   const { data: profile } = useUser();
   const user = authUser;
-  const staffLinks = profile?.role === "admin" ? ADMIN_LINKS : profile?.role === "reviewer" ? REVIEWER_LINKS : [];
+  // No links until the role is known, so staff never see the customer menu flash by
+  const appLinks = profile ? LINKS_BY_ROLE[profile.role] : [];
   const navigate = useNavigate();
   const location = useLocation();
   const returnPath = useReturnPath();
@@ -54,7 +62,9 @@ export function Header() {
 
   const handleSignOut = async () => {
     // Leave the protected page first; otherwise ProtectedRoute sends the signed-out user to /signin
-    navigate("/");
+    await navigate("/");
+    // The reviewer chose to stay because of unsaved changes
+    if (window.location.pathname !== "/") return;
     const { error } = await signOut();
     if (error) toast.error("Could not sign you out. Please try again.");
   };
@@ -67,7 +77,7 @@ export function Header() {
     <header className="sticky top-0 z-50 border-b bg-background">
       <div className="container mx-auto px-4">
         <div className="flex h-16 items-center justify-between">
-          <Link to={isAuthenticated ? "/dashboard" : "/"} onClick={closeMobileMenu} className="flex items-center gap-2">
+          <Link to={isAuthenticated ? homePath(profile?.role) : "/"} onClick={closeMobileMenu} className="flex items-center gap-2">
             {/* The full logo is too wide to sit beside the buttons on a phone */}
             <img src="/favicon.svg" alt="Vetted Coverage" width={32} height={32} className="h-8 w-8 sm:hidden" />
             <img src="/logo-red.svg" alt="Vetted Coverage" width={173} height={24} className="hidden h-6 w-auto sm:block" />
@@ -77,31 +87,7 @@ export function Header() {
             <>
               {/* Desktop Navigation */}
               <nav className="hidden md:flex items-center gap-1 lg:gap-4">
-                <Link
-                  to="/dashboard"
-                  className={cn(
-                    navLinkGhost,
-                    isActive("/dashboard") && "bg-accent text-accent-foreground font-semibold"
-                  )}
-                >
-                  Dashboard
-                </Link>
-                <Link
-                  to="/policies"
-                  className={cn(
-                    navLinkGhost,
-                    isActive("/policies") && "bg-accent text-accent-foreground font-semibold"
-                  )}
-                >
-                  Policies
-                </Link>
-                <Link
-                  to="/reviews"
-                  className={cn(navLinkGhost, isActive("/reviews") && "bg-accent text-accent-foreground font-semibold")}
-                >
-                  Reviews
-                </Link>
-                {staffLinks.map(({ to, label }) => (
+                {appLinks.map(({ to, label }) => (
                   <Link
                     key={to}
                     to={to}
@@ -192,37 +178,7 @@ export function Header() {
           <nav className="container mx-auto px-4 py-4 space-y-2 border-b">
             {isAuthenticated ? (
               <>
-                <Link
-                  to="/dashboard"
-                  onClick={closeMobileMenu}
-                  className={cn(
-                    mobileNavLink,
-                    isActive("/dashboard") && "bg-accent text-accent-foreground font-semibold"
-                  )}
-                >
-                  Dashboard
-                </Link>
-                <Link
-                  to="/policies"
-                  onClick={closeMobileMenu}
-                  className={cn(
-                    mobileNavLink,
-                    isActive("/policies") && "bg-accent text-accent-foreground font-semibold"
-                  )}
-                >
-                  Policies
-                </Link>
-                <Link
-                  to="/reviews"
-                  onClick={closeMobileMenu}
-                  className={cn(
-                    mobileNavLink,
-                    isActive("/reviews") && "bg-accent text-accent-foreground font-semibold"
-                  )}
-                >
-                  Reviews
-                </Link>
-                {staffLinks.map(({ to, label }) => (
+                {appLinks.map(({ to, label }) => (
                   <Link
                     key={to}
                     to={to}

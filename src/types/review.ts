@@ -43,6 +43,8 @@ export interface Review {
   completedAt?: string;
   /** Only present once the review is delivered (status = completed). */
   assessment?: string;
+  /** Set when an update was published after delivery. */
+  assessmentUpdatedAt?: string;
   callPaid: boolean;
   callPaidAt?: string;
   bookingUrl?: string;
@@ -85,6 +87,13 @@ export interface AdminQueueItem {
   callPaid: boolean;
 }
 
+export interface ReviewVersion {
+  version: number;
+  assessment: string;
+  publishedAt: string;
+  publishedBy?: string;
+}
+
 export interface AdminReviewDetail {
   id: string;
   status: ReviewStatus;
@@ -98,7 +107,13 @@ export interface AdminReviewDetail {
   };
   pdfUrl?: string;
   intake?: IntakeAnswers;
+  /** The reviewer's working text, including unpublished edits. */
   assessment: string;
+  /** What the customer sees. Only present once delivered. */
+  publishedAssessment?: string;
+  assessmentUpdatedAt?: string;
+  /** Newest first. */
+  versions: ReviewVersion[];
   aiDraft?: string;
   reviewerNotes: string;
   requestedAt: string;

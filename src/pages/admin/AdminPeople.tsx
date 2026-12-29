@@ -99,6 +99,7 @@ function InvitationsCard() {
         <CardTitle>Invite someone</CardTitle>
         <CardDescription>
           They get a link to accept with their own account. It works once, only for this email, and expires after 7 days.
+          Staff accounts are for work only, so any policies and reviews already on it are hidden while they're staff.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -342,6 +343,16 @@ function ChangeRoleDialog({ person, role, onClose }: { person: Person; role: Rol
             <AlertDescription>
               This email was never verified, so the account may belong to someone else who typed it in. Unless you're sure
               it's theirs, close this and send an invitation instead.
+            </AlertDescription>
+          </Alert>
+        )}
+        {person.role === "customer" && role !== "customer" && person.hasOwnData && (
+          <Alert>
+            <TriangleAlert className="h-4 w-4" />
+            <AlertDescription>
+              This account has policies or reviews of its own. Staff accounts are for work only, so they won't be able to
+              see them. Nothing is deleted: it all comes back if you make them a customer again. For their own policy they
+              can use a separate customer account.
             </AlertDescription>
           </Alert>
         )}

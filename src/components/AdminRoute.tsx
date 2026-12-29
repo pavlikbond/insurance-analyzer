@@ -1,5 +1,6 @@
 import { Navigate } from "react-router-dom";
-import { useUser } from "@/hooks/useUser";
+import { RoleGate } from "@/components/RoleGate";
+import { homePath, isStaff } from "@/lib/roles";
 
 interface AdminRouteProps {
   children: React.ReactNode;
@@ -9,13 +10,9 @@ interface AdminRouteProps {
 
 /** Only renders children for reviewers and admins; the server checks the role too. Must be nested inside ProtectedRoute. */
 export function AdminRoute({ children, adminOnly }: AdminRouteProps) {
-  const { data: user, isLoading } = useUser();
-
-  if (isLoading) {
-    return <div className="py-8 text-center text-muted-foreground">Loading...</div>;
-  }
-  if (user?.role !== "admin" && (adminOnly || user?.role !== "reviewer")) {
-    return <Navigate to={user?.role === "reviewer" ? "/admin/reviews" : "/dashboard"} replace />;
-  }
-  return <>{children}</>;
+  return (
+    <RoleGate>
+      {(role) => (isStaff(role) && (!adminOnly || role === "admin") ? children : <Navigate to={homePath(role)} replace />)}
+    </RoleGate>
+  );
 }

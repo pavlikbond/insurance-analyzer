@@ -2,15 +2,16 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { contracts, humanReviews } from "../db/schema.js";
+import { contracts, humanReviews, reviewVersions } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
 import { requireAdmin, requireReviewer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 import { getPolicyDownloadUrl } from "../utils/s3.js";
 import { runPolicyAnalysis } from "../utils/ai-analysis.js";
-import { sendReviewDeliveredEmail } from "../utils/email.js";
+import { sendReviewDeliveredEmail, sendReviewUpdatedEmail } from "../utils/email.js";
 import { refundReviewPayment } from "../utils/stripe.js";
+import type { Transaction } from "../utils/roles.js";
 
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? undefined;
 
@@ -53,6 +54,40 @@ async function loadReview(reviewId: string) {
     .where(eq(humanReviews.id, reviewId))
     .limit(1);
   return row;
+}
+
+const hasText = (s: string | null | undefined): s is string => !!s?.trim();
+
+/** Lock the review so saving, delivering and publishing it happen one after another. */
+async function lockReview(tx: Transaction, id: string) {
+  const [review] = await tx.select().from(humanReviews).where(eq(humanReviews.id, id)).for("update");
+  return review;
+}
+
+async function latestVersion(tx: Transaction, reviewId: string) {
+  const [latest] = await tx
+    .select()
+    .from(reviewVersions)
+    .where(eq(reviewVersions.humanReviewId, reviewId))
+    .orderBy(desc(reviewVersions.version))
+    .limit(1);
+  return latest;
+}
+
+/** Published versions of a review, newest first. */
+async function listVersions(reviewId: string) {
+  const rows = await db
+    .select({ version: reviewVersions, publisher: user.name })
+    .from(reviewVersions)
+    .leftJoin(user, eq(reviewVersions.publishedBy, user.id))
+    .where(eq(reviewVersions.humanReviewId, reviewId))
+    .orderBy(desc(reviewVersions.version));
+  return rows.map(({ version, publisher }) => ({
+    version: version.version,
+    assessment: version.assessment,
+    publishedAt: version.publishedAt.toISOString(),
+    publishedBy: publisher ?? undefined,
+  }));
 }
 
 /** GET /api/admin/reviews?status= — reviewer queue, earliest due date first. Unpaid reviews are hidden by default. */
@@ -129,7 +164,11 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
         : undefined,
       pdfUrl,
       intake: row.review.intakeAnswers ?? undefined,
-      assessment: row.review.assessment ?? "",
+      // What the reviewer is working on: unpublished edits if there are any
+      assessment: row.review.assessmentDraft ?? row.review.assessment ?? "",
+      publishedAssessment: row.review.status === "completed" ? (row.review.assessment ?? "") : undefined,
+      assessmentUpdatedAt: iso(row.review.assessmentUpdatedAt),
+      versions: await listVersions(id),
       aiDraft: row.review.aiDraft ?? undefined,
       reviewerNotes: row.review.reviewerNotes ?? "",
       requestedAt: row.review.requestedAt.toISOString(),
@@ -149,7 +188,10 @@ const updateSchema = z.object({
   reviewerNotes: z.string().max(20_000).optional(),
 });
 
-/** PATCH /api/admin/reviews/:id — save work in progress. First save moves queued -> in_progress. */
+/**
+ * PATCH /api/admin/reviews/:id — save work in progress. First save moves queued -> in_progress.
+ * On a delivered review the text is only saved as a draft; publishing is what the customer sees.
+ */
 async function updateReview(request: FastifyRequest, reply: FastifyReply) {
   try {
     await requireReviewer(request, reply);
@@ -160,21 +202,30 @@ async function updateReview(request: FastifyRequest, reply: FastifyReply) {
     if (!parsed.success) {
       return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, parsed.error.issues[0]?.message ?? "Invalid request");
     }
+    const { assessment, reviewerNotes } = parsed.data;
 
-    const row = await loadReview(id);
-    if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
-    const { status } = row.review;
-    if (status === "pending" || status === "cancelled") {
-      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, `Cannot edit a ${status} review`);
+    const result = await db.transaction(async (tx) => {
+      const review = await lockReview(tx, id);
+      if (!review) return null;
+      const { status } = review;
+      if (status === "pending" || status === "cancelled") return { status, saved: false };
+
+      const update: Partial<typeof humanReviews.$inferInsert> = { updatedAt: new Date() };
+      if (assessment !== undefined) {
+        if (status === "completed") update.assessmentDraft = assessment === review.assessment ? null : assessment;
+        else update.assessment = assessment;
+      }
+      if (reviewerNotes !== undefined) update.reviewerNotes = reviewerNotes;
+      if (status === "queued") update.status = "in_progress";
+
+      await tx.update(humanReviews).set(update).where(eq(humanReviews.id, id));
+      return { status: update.status ?? status, saved: true };
+    });
+    if (!result) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
+    if (!result.saved) {
+      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, `Cannot edit a ${result.status} review`);
     }
-
-    const update: Partial<typeof humanReviews.$inferInsert> = { updatedAt: new Date() };
-    if (parsed.data.assessment !== undefined) update.assessment = parsed.data.assessment;
-    if (parsed.data.reviewerNotes !== undefined) update.reviewerNotes = parsed.data.reviewerNotes;
-    if (status === "queued") update.status = "in_progress";
-
-    await db.update(humanReviews).set(update).where(eq(humanReviews.id, id));
-    return reply.status(200).send({ success: true, status: update.status ?? status });
+    return reply.status(200).send({ success: true, status: result.status });
   } catch (error) {
     request.log.error(error, "Error updating review");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to save review");
@@ -220,23 +271,22 @@ async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
     const row = await loadReview(id);
     if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
 
-    if (!["queued", "in_progress"].includes(row.review.status)) {
-      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, `Cannot deliver a ${row.review.status} review`);
-    }
-    if (!row.review.assessment || row.review.assessment.trim().length === 0) {
-      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "Write the assessment before delivering");
-    }
+    const publishedBy = request.user.id;
+    // Checked under the lock, so a double-click can't deliver (and email) twice.
+    const problem = await db.transaction(async (tx) => {
+      const review = await lockReview(tx, id);
+      if (review.status === "completed") return { code: 409, message: "Review was already delivered" };
+      if (review.status !== "queued" && review.status !== "in_progress") {
+        return { code: 400, message: `Cannot deliver a ${review.status} review` };
+      }
+      if (!hasText(review.assessment)) return { code: 400, message: "Write the assessment before delivering" };
 
-    const now = new Date();
-    // Guarded update so a double-click can't deliver (and email) twice.
-    const updated = await db
-      .update(humanReviews)
-      .set({ status: "completed", completedAt: now, updatedAt: now })
-      .where(and(eq(humanReviews.id, id), inArray(humanReviews.status, ["queued", "in_progress"])))
-      .returning({ id: humanReviews.id });
-    if (updated.length === 0) {
-      return sendErrorResponse(reply, 409, ErrorCode.VALIDATION_ERROR, "Review was already delivered");
-    }
+      const now = new Date();
+      await tx.update(humanReviews).set({ status: "completed", completedAt: now, updatedAt: now }).where(eq(humanReviews.id, id));
+      await tx.insert(reviewVersions).values({ humanReviewId: id, version: 1, assessment: review.assessment, publishedBy, publishedAt: now });
+      return null;
+    });
+    if (problem) return sendErrorResponse(reply, problem.code, ErrorCode.VALIDATION_ERROR, problem.message);
 
     await sendReviewDeliveredEmail({
       reviewId: id,
@@ -249,6 +299,76 @@ async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
   } catch (error) {
     request.log.error(error, "Error delivering review");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to deliver review");
+  }
+}
+
+const publishSchema = z.object({
+  assessment: z.string().max(100_000),
+  notify: z.boolean().default(true),
+});
+
+/** POST /api/admin/reviews/:id/publish — replace the text of a delivered review, optionally emailing the customer. */
+async function publishUpdate(request: FastifyRequest, reply: FastifyReply) {
+  try {
+    await requireReviewer(request, reply);
+    if (!request.user) return;
+    const { id } = request.params as { id: string };
+    const publishedBy = request.user.id;
+
+    const parsed = publishSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, parsed.error.issues[0]?.message ?? "Invalid request");
+    }
+    const { assessment, notify } = parsed.data;
+    if (!hasText(assessment)) {
+      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "A published review can't be empty");
+    }
+
+    const row = await loadReview(id);
+    if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
+
+    const problem = await db.transaction(async (tx) => {
+      const review = await lockReview(tx, id);
+      if (review.status !== "completed") {
+        return { code: 400, message: `Cannot publish an update to a ${review.status} review` };
+      }
+      // Also what a repeated request (double-click) runs into, so it adds no version and sends no email.
+      if (assessment === review.assessment) return { code: 409, message: "There are no changes to publish" };
+
+      const latest = await latestVersion(tx, id);
+      let version = latest?.version ?? 0;
+      // Keep the text being replaced if it has no version yet: the old release delivered or edited it during a deploy.
+      if (hasText(review.assessment) && review.assessment !== latest?.assessment) {
+        await tx.insert(reviewVersions).values({
+          humanReviewId: id,
+          version: ++version,
+          assessment: review.assessment,
+          publishedAt: review.completedAt ?? review.updatedAt,
+        });
+      }
+
+      const now = new Date();
+      await tx.insert(reviewVersions).values({ humanReviewId: id, version: version + 1, assessment, publishedBy, publishedAt: now });
+      await tx
+        .update(humanReviews)
+        .set({ assessment, assessmentDraft: null, assessmentUpdatedAt: now, updatedAt: now })
+        .where(eq(humanReviews.id, id));
+      return null;
+    });
+    if (problem) return sendErrorResponse(reply, problem.code, ErrorCode.VALIDATION_ERROR, problem.message);
+
+    if (notify) {
+      await sendReviewUpdatedEmail({
+        reviewId: id,
+        policyName: row.policy?.originalFileName ?? "your policy",
+        customerName: row.customerName,
+        customerEmail: row.customerEmail,
+      });
+    }
+    return reply.status(200).send({ success: true });
+  } catch (error) {
+    request.log.error(error, "Error publishing review update");
+    return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to publish update");
   }
 }
 
@@ -284,5 +404,6 @@ export async function adminReviewsRoutes(fastify: FastifyInstance) {
   fastify.patch("/api/admin/reviews/:id", updateReview);
   fastify.post("/api/admin/reviews/:id/ai-draft", generateAiDraft);
   fastify.post("/api/admin/reviews/:id/deliver", deliverReview);
+  fastify.post("/api/admin/reviews/:id/publish", publishUpdate);
   fastify.post("/api/admin/reviews/:id/refund", refundReview);
 }

@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, integer, timestamp, date, jsonb, pgEnum, boolean } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, integer, timestamp, date, jsonb, pgEnum, boolean, unique } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 // Enums
@@ -109,8 +109,13 @@ export const humanReviews = pgTable("human_reviews", {
   intakeAnswers: jsonb("intake_answers"),
   contactPhone: varchar("contact_phone", { length: 50 }),
   contactConsent: boolean("contact_consent").notNull().default(false),
-  // User-facing written assessment (markdown). Only exposed to the customer once status = completed.
+  // User-facing written assessment (markdown). Only exposed to the customer once status = completed, and from then on
+  // only changed by publishing an update.
   assessment: text("assessment"),
+  // Unpublished edits to a delivered review (null = none). Never shown to customers.
+  assessmentDraft: text("assessment_draft"),
+  // When the latest update was published (null = unchanged since delivery)
+  assessmentUpdatedAt: timestamp("assessment_updated_at"),
   // Admin-only AI draft to help the reviewer get started. Never shown to customers.
   aiDraft: text("ai_draft"),
   requestedAt: timestamp("requested_at").notNull().defaultNow(),
@@ -125,6 +130,23 @@ export const humanReviews = pgTable("human_reviews", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+// Every text of a review that the customer has been able to see. Version 1 is the delivered one.
+export const reviewVersions = pgTable(
+  "review_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    humanReviewId: uuid("human_review_id")
+      .notNull()
+      .references(() => humanReviews.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    assessment: text("assessment").notNull(),
+    // Null for versions recorded after the fact, where the publisher isn't known
+    publishedBy: text("published_by").references(() => user.id, { onDelete: "set null" }),
+    publishedAt: timestamp("published_at").notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.humanReviewId, table.version)]
+);
 
 // Subscriptions table
 export const subscriptions = pgTable("subscriptions", {
