@@ -16,6 +16,7 @@ export default defineConfig({
       STRIPE_SECRET_KEY: "sk_test_dummy",
       STRIPE_WEBHOOK_SECRET: "whsec_dummy",
       RESEND_API_KEY: "test",
+      EMAIL_FROM: "", // so a value in server/.env can't change what the tests see
       BETTER_AUTH_SECRET: "test",
       GOOGLE_CLIENT_ID: "google-client",
       GOOGLE_CLIENT_SECRET: "test",

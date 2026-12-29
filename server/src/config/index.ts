@@ -31,6 +31,8 @@ export const appConfig = {
   // Resend
   resend: {
     apiKey: process.env.RESEND_API_KEY!,
+    // Sender of every email. Only use your own domain once Resend has verified it, or nothing will send
+    from: process.env.EMAIL_FROM || "Vetted Coverage <onboarding@resend.dev>",
   },
 
   // Better Auth
