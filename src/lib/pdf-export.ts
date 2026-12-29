@@ -40,6 +40,19 @@ export async function exportMarkdownToPDF(markdownContent: string, filename: str
   const lineHeight = 6;
   const paragraphSpacing = 3;
 
+  // Logo at the top of the first page. The review still downloads if the image can't be loaded.
+  try {
+    const logo = new Image();
+    logo.src = "/logo-red.png";
+    await logo.decode();
+    const logoWidth = 50;
+    const logoHeight = (logoWidth * logo.naturalHeight) / logo.naturalWidth;
+    pdf.addImage(logo, "PNG", margin, margin - 5, logoWidth, logoHeight, undefined, "FAST");
+    yPosition += logoHeight + 6;
+  } catch (error) {
+    console.warn("Could not add the logo to the PDF", error);
+  }
+
   // Process each element
   for (let elementIndex = 0; elementIndex < elements.length; elementIndex++) {
     const element = elements[elementIndex];

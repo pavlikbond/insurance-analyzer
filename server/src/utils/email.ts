@@ -23,6 +23,9 @@ const EMAIL_COLORS = {
   border: "#e5e7eb", // light gray - borders
 } as const;
 
+// A PNG, because many mail apps don't show SVG. The alt text stands in when images are blocked.
+const EMAIL_LOGO = `<img src="${frontendOrigin}/logo-white.png" alt="Vetted Coverage" width="216" height="30" style="display: block; margin: 0 auto 16px; border: 0; color: ${EMAIL_COLORS.primaryForeground};">`;
+
 /**
  * Generate HTML email template for password reset
  */
@@ -37,6 +40,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
       </head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
+          ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">Reset Your Password</h1>
         </div>
         
@@ -149,6 +153,7 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
       </head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
+          ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">${escapeHtml(title)}</h1>
         </div>
         <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none; font-size: 16px; line-height: 1.6;">
