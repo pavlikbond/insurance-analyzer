@@ -17,7 +17,7 @@ function isOverdue(item: AdminQueueItem): boolean {
 export function AdminQueue() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>("todo");
-  const { data, isLoading } = useAdminQueue();
+  const { data, isLoading, error } = useAdminQueue();
 
   const all = data?.reviews ?? [];
   const rows = all.filter((r) =>
@@ -49,6 +49,8 @@ export function AdminQueue() {
         <CardContent>
           {isLoading ? (
             <div className="py-8 text-center text-muted-foreground">Loading queue...</div>
+          ) : error ? (
+            <div className="py-8 text-center text-destructive">{error.message}</div>
           ) : rows.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">Nothing here.</div>
           ) : (

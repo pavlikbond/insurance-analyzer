@@ -4,10 +4,11 @@ import { toast } from "sonner";
 import { ArrowLeft, Download, Loader2, Send, Sparkles } from "lucide-react";
 import {
   useAdminAiDraft,
-  useAdminDeliver,
+  useAdminDeliver, useAdminRefund,
   useAdminReview,
   useAdminSaveReview,
 } from "@/hooks/useReviews";
+import { useUser } from "@/hooks/useUser";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,10 +29,25 @@ import { cn } from "@/lib/utils";
 
 export function AdminReviewDetail() {
   const { id = "" } = useParams<{ id: string }>();
-  const { data: review, isLoading } = useAdminReview(id);
+  const { data: review, isLoading, error } = useAdminReview(id);
+  const { data: user } = useUser();
+  const canRefund = user?.role === "admin";
   const save = useAdminSaveReview(id);
   const aiDraft = useAdminAiDraft(id);
   const deliver = useAdminDeliver(id);
+  const refund = useAdminRefund(id);
+
+  const handleRefund = async (kind: "review" | "call") => {
+    const what = kind === "review" ? "the review fee" : "the call add-on";
+    if (!window.confirm(`Refund ${what} through Stripe? This cannot be undone.`)) return;
+    try {
+      const { refunded } = await refund.mutateAsync(kind);
+      if (refunded) toast.success("Refund issued");
+      else toast.info("Refund started. This page will show it once the bank confirms it.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Refund failed");
+    }
+  };
 
   const [assessment, setAssessment] = useState("");
   const [notes, setNotes] = useState("");
@@ -51,8 +67,8 @@ export function AdminReviewDetail() {
   if (!review) {
     return (
       <div className="py-8 text-center">
-        <p className="mb-4 text-muted-foreground">Review not found</p>
-        <Link to="/admin" className={cn(buttonVariants({ variant: "outline" }))}>
+        <p className="mb-4 text-muted-foreground">{error?.message ?? "Review not found"}</p>
+        <Link to="/admin/reviews" className={cn(buttonVariants({ variant: "outline" }))}>
           Back to queue
         </Link>
       </div>
@@ -105,7 +121,7 @@ export function AdminReviewDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to="/admin" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
+      <Link to="/admin/reviews" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
         <ArrowLeft className="mr-2 h-4 w-4" />
         Queue
       </Link>
@@ -234,6 +250,16 @@ export function AdminReviewDetail() {
                   <Button onClick={() => setConfirmOpen(true)} disabled={!assessment.trim() || deliver.isPending}>
                     <Send className="mr-2 h-4 w-4" />
                     Deliver to customer
+                  </Button>
+                )}
+                {canRefund && review.paidAt && review.status !== "cancelled" && (
+                  <Button variant="outline" onClick={() => handleRefund("review")} disabled={refund.isPending}>
+                    Refund review fee
+                  </Button>
+                )}
+                {canRefund && review.callPaidAt && (
+                  <Button variant="outline" onClick={() => handleRefund("call")} disabled={refund.isPending}>
+                    Refund call add-on
                   </Button>
                 )}
               </div>

@@ -1,6 +1,8 @@
 import { Resend } from "resend";
 import type { FastifyRequest } from "fastify";
 import { appConfig } from "../config/index.js";
+import type { StaffRole } from "../db/auth-schema.js";
+import { getStaffEmails } from "./roles.js";
 
 // Initialize Resend client
 const resend = new Resend(appConfig.resend.apiKey);
@@ -266,18 +268,36 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
   `;
 }
 
-/** Best-effort send: logs failures but never throws (email must not break payment/delivery flows). */
-async function sendEmailSafely(to: string[], subject: string, html: string, label: string): Promise<void> {
-  if (to.length === 0) return;
+/**
+ * Best-effort send to one person: logs failures but never throws (email must not break payment/delivery flows).
+ * Returns whether the email was accepted for sending.
+ */
+async function sendEmailSafely(to: string, subject: string, html: string, label: string): Promise<boolean> {
   try {
-    const { data, error } = await resend.emails.send({ from: FROM_ADDRESS, to, subject, html });
+    const { data, error } = await resend.emails.send({ from: FROM_ADDRESS, to: [to], subject, html });
     if (error) {
       console.error(`[Email] Failed to send ${label}`, error);
-      return;
+      return false;
     }
     console.log(`[Email] ${label} sent, Resend ID: ${data?.id}`);
+    return true;
   } catch (error) {
     console.error(`[Email] Error sending ${label}`, error);
+    return false;
+  }
+}
+
+/**
+ * Emails everyone who currently has one of these roles. Each gets their own email, so they don't see each other's
+ * addresses, and one that can't be delivered doesn't stop the rest.
+ */
+async function sendToStaff(roles: StaffRole[], subject: string, html: string, label: string): Promise<void> {
+  try {
+    const recipients = await getStaffEmails(roles);
+    if (recipients.length === 0) console.warn(`[Email] Nobody to send ${label} to: no account is ${roles.join(" or ")}`);
+    for (const recipient of recipients) await sendEmailSafely(recipient, subject, html, label);
+  } catch (error) {
+    console.error(`[Email] Error finding recipients for ${label}`, error);
   }
 }
 
@@ -304,10 +324,23 @@ export async function sendReviewReceivedEmail(ctx: ReviewEmailContext & { dueAt:
      We'll email you the moment it's ready, and you can also check progress any time in your account.</p>`,
     { label: "View your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
   );
-  await sendEmailSafely([ctx.customerEmail], "We've received your policy for review", html, "review received email");
+  await sendEmailSafely(ctx.customerEmail, "We've received your policy for review", html, "review received email");
 }
 
-/** Admin/reviewer: a new paid review is waiting. */
+/** Customer: a delayed payment (e.g. a bank debit) didn't go through. */
+export async function sendPaymentFailedEmail(ctx: ReviewEmailContext): Promise<void> {
+  const name = escapeHtml(ctx.customerName || "there");
+  const html = renderEmailLayout(
+    "Your payment didn't go through",
+    `<p style="margin-top: 0;">Hi ${name},</p>
+     <p>The payment for <strong>${escapeHtml(ctx.policyName)}</strong> was not completed by your bank or payment
+     provider. Everything you sent us is saved, and you can pay again from your review page.</p>`,
+    { label: "Try again", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely(ctx.customerEmail, "Your payment didn't go through", html, "payment failed email");
+}
+
+/** Reviewers and admins: a new paid review is waiting. */
 export async function sendNewReviewAdminEmail(
   ctx: ReviewEmailContext & { dueAt: Date; phone?: string | null }
 ): Promise<void> {
@@ -322,7 +355,7 @@ export async function sendNewReviewAdminEmail(
      </ul>`,
     { label: "Open in reviewer dashboard", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
   );
-  await sendEmailSafely(appConfig.adminEmails, `New review: ${ctx.policyName}`, html, "new review admin email");
+  await sendToStaff(["reviewer", "admin"], `New review: ${ctx.policyName}`, html, "new review admin email");
 }
 
 /** Customer: written review is ready. */
@@ -337,10 +370,10 @@ export async function sendReviewDeliveredEmail(ctx: ReviewEmailContext): Promise
      directly from the review page.</p>`,
     { label: "Read your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
   );
-  await sendEmailSafely([ctx.customerEmail], `Your policy review is ready: ${ctx.policyName}`, html, "review delivered email");
+  await sendEmailSafely(ctx.customerEmail, `Your policy review is ready: ${ctx.policyName}`, html, "review delivered email");
 }
 
-/** Customer (booking link) + admin heads-up after the call add-on is purchased. */
+/** Customer (booking link) + heads-up to reviewers and admins after the call add-on is purchased. */
 export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookingUrl?: string }): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
   const bookingParagraph = ctx.bookingUrl
@@ -355,7 +388,7 @@ export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookin
       ? { label: "Schedule your call", url: ctx.bookingUrl }
       : { label: "View your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
   );
-  await sendEmailSafely([ctx.customerEmail], "Schedule your 30-minute policy review call", customerHtml, "call purchased email");
+  await sendEmailSafely(ctx.customerEmail, "Schedule your 30-minute policy review call", customerHtml, "call purchased email");
 
   const adminHtml = renderEmailLayout(
     "Call add-on purchased",
@@ -363,5 +396,34 @@ export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookin
      <strong>${escapeHtml(ctx.policyName)}</strong>.</p>`,
     { label: "Open review", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
   );
-  await sendEmailSafely(appConfig.adminEmails, `Call purchased: ${ctx.policyName}`, adminHtml, "call purchased admin email");
+  await sendToStaff(["reviewer", "admin"], `Call purchased: ${ctx.policyName}`, adminHtml, "call purchased admin email");
+}
+
+/** Internal alert to the admins: refunds, disputes and other things that need a human to look. */
+export async function sendAdminAlertEmail(subject: string, message: string, reviewId?: string): Promise<void> {
+  const html = renderEmailLayout(
+    subject,
+    `<p style="margin-top: 0;">${escapeHtml(message)}</p>`,
+    reviewId ? { label: "Open in reviewer dashboard", url: `${frontendOrigin}/admin/reviews/${reviewId}` } : undefined
+  );
+  await sendToStaff(["admin"], subject, html, "admin alert email");
+}
+
+/** Invited reviewer or admin: the link to accept. Returns whether it was sent, so the admin can pass the link on instead. */
+export async function sendInvitationEmail(ctx: {
+  email: string;
+  role: StaffRole;
+  link: string;
+  expiresAt: Date;
+}): Promise<boolean> {
+  const role = ctx.role === "admin" ? "an admin" : "a reviewer";
+  const html = renderEmailLayout(
+    "You're invited",
+    `<p style="margin-top: 0;">You've been invited to join Insurance Analyzer as ${role}.</p>
+     <p>Open the link below, then sign up or sign in with this email address (<strong>${escapeHtml(ctx.email)}</strong>).
+     The link works once and expires on ${escapeHtml(formatDate(ctx.expiresAt))}.</p>
+     <p>If you weren't expecting this, you can ignore this email.</p>`,
+    { label: "View invitation", url: ctx.link }
+  );
+  return sendEmailSafely(ctx.email, "You're invited to Insurance Analyzer", html, "invitation email");
 }

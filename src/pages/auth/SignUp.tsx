@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signUp, authClient } from "@/lib/auth-client";
 import { signUpSchema } from "@/lib/validation";
+import { useReturnPath } from "@/hooks/useReturnPath";
+import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -15,7 +17,8 @@ import type { z } from "zod";
 type SignUpForm = z.infer<typeof signUpSchema>;
 
 export function SignUp() {
-  const navigate = useNavigate();
+  const { state } = useLocation();
+  const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -25,7 +28,7 @@ export function SignUp() {
     resolver: zodResolver(signUpSchema),
     defaultValues: {
       name: "",
-      email: "",
+      email: state?.email ?? "", // filled in by an invitation
       password: "",
     },
   });
@@ -34,20 +37,19 @@ export function SignUp() {
     setError(null);
     setIsLoading(true);
 
+    // No callbackURL: it would force a full page load. GuestRoute opens the return path once the session updates.
     const { error: signUpError } = await signUp.email(
       {
         email: data.email,
         password: data.password,
         name: data.name,
-        callbackURL: "/dashboard",
       },
       {
         onRequest: () => {
           setIsLoading(true);
         },
         onSuccess: () => {
-          // Better Auth handles redirect via callbackURL
-          navigate("/dashboard");
+          setIsLoading(false);
         },
         onError: (ctx) => {
           setError(ctx.error.message || "Failed to sign up");
@@ -69,10 +71,11 @@ export function SignUp() {
 
     try {
       // Use absolute URL with frontend origin so redirect goes to frontend, not backend
-      const callbackURL = `${window.location.origin}/dashboard`;
+      const callbackURL = `${window.location.origin}${returnPath}`;
       await authClient.signIn.social({
         provider: "google",
         callbackURL,
+        errorCallbackURL: `${window.location.origin}${withReturnPath("/signin", returnPath)}`,
       });
       // Better Auth will handle the redirect automatically
     } catch (err) {
@@ -204,7 +207,7 @@ export function SignUp() {
 
           <div className="mt-4 text-center text-sm">
             <span className="text-muted-foreground">Already have an account? </span>
-            <Link to="/signin" className="text-primary hover:underline">
+            <Link to={withReturnPath("/signin", returnPath)} state={state} className="text-primary hover:underline">
               Sign in
             </Link>
           </div>

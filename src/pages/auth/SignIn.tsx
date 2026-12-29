@@ -1,9 +1,11 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { signIn, authClient } from "@/lib/auth-client";
+import { useReturnPath } from "@/hooks/useReturnPath";
+import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -21,6 +23,8 @@ type SignInForm = z.infer<typeof signInSchema>;
 export function SignIn() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { state } = useLocation();
+  const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -32,14 +36,25 @@ export function SignIn() {
     if (searchParams.get("reset") === "success") {
       setSuccess("Your password has been reset successfully. Please sign in with your new password.");
       // Clear the query parameter
-      navigate("/signin", { replace: true });
+      navigate(withReturnPath("/signin", returnPath), { replace: true });
     }
-  }, [searchParams, navigate]);
+  }, [searchParams, navigate, returnPath]);
+
+  // Google sign-in comes back here when it fails. An existing account is only linked once its email is verified.
+  useEffect(() => {
+    const googleError = searchParams.get("error");
+    if (!googleError) return;
+    setError(
+      /account.not.linked/.test(googleError)
+        ? "An account with this email already exists. Sign in with its password. If you don't know it, use “Forgot password?” to set your own."
+        : "Google sign-in didn't work. Please try again, or use your email and password."
+    );
+  }, [searchParams]);
 
   const form = useForm<SignInForm>({
     resolver: zodResolver(signInSchema),
     defaultValues: {
-      email: "",
+      email: state?.email ?? "", // filled in by an invitation
       password: "",
     },
   });
@@ -48,19 +63,17 @@ export function SignIn() {
     setError(null);
     setIsLoading(true);
 
+    // No callbackURL: it would force a full page load. GuestRoute opens the return path once the session updates.
     const { error: signInError } = await signIn.email(
       {
         email: data.email,
         password: data.password,
-        callbackURL: "/dashboard",
       },
       {
         onRequest: () => {
           setIsLoading(true);
         },
-        onSuccess: async () => {
-          // This ensures the session is updated before navigating, preventing duplicate requests
-          navigate("/dashboard");
+        onSuccess: () => {
           setIsLoading(false);
         },
         onError: (ctx) => {
@@ -83,19 +96,14 @@ export function SignIn() {
 
     try {
       // Use absolute URL with frontend origin so redirect goes to frontend, not backend
-      const callbackURL = `${window.location.origin}/dashboard`;
+      const callbackURL = `${window.location.origin}${returnPath}`;
       await authClient.signIn.social(
         {
           provider: "google",
           callbackURL,
+          errorCallbackURL: `${window.location.origin}${withReturnPath("/signin", returnPath)}`,
         },
         {
-          onSuccess: async () => {
-            // Wait a brief moment for Better-Auth to update the session query
-            await new Promise((resolve) => setTimeout(resolve, 100));
-            navigate("/dashboard");
-            setIsGoogleLoading(false);
-          },
           onError: (err) => {
             setError(err.error.message);
             setIsGoogleLoading(false);
@@ -177,7 +185,7 @@ export function SignIn() {
               />
 
               <div className="text-right">
-                <Link to="/forgot-password" className="text-sm text-primary hover:underline">
+                <Link to={withReturnPath("/forgot-password", returnPath)} className="text-sm text-primary hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -230,7 +238,7 @@ export function SignIn() {
 
           <div className="mt-4 text-center text-sm">
             <span className="text-muted-foreground">Don't have an account? </span>
-            <Link to="/signup" className="text-primary hover:underline">
+            <Link to={withReturnPath("/signup", returnPath)} state={state} className="text-primary hover:underline">
               Sign up
             </Link>
           </div>

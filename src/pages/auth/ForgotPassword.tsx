@@ -4,6 +4,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { authClient } from "@/lib/auth-client";
+import { useReturnPath } from "@/hooks/useReturnPath";
+import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -19,6 +21,7 @@ type ForgotPasswordForm = z.infer<typeof forgotPasswordSchema>;
 
 export function ForgotPassword() {
   const [searchParams] = useSearchParams();
+  const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -87,7 +90,7 @@ export function ForgotPassword() {
                 <Button variant="outline" onClick={() => setIsSuccess(false)} className="w-full">
                   Send Another Email
                 </Button>
-                <Link to="/signin" className="block text-sm text-primary hover:underline">
+                <Link to={withReturnPath("/signin", returnPath)} className="block text-sm text-primary hover:underline">
                   Back to Sign In
                 </Link>
               </div>
@@ -125,7 +128,7 @@ export function ForgotPassword() {
 
           {!isSuccess && (
             <div className="mt-4 text-center text-sm">
-              <Link to="/signin" className="text-primary hover:underline">
+              <Link to={withReturnPath("/signin", returnPath)} className="text-primary hover:underline">
                 Back to Sign In
               </Link>
             </div>

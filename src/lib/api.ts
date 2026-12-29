@@ -8,6 +8,16 @@ export interface ApiError {
   };
 }
 
+/** A failed API request. `message` is written for people; `code` is for deciding what to do. */
+export class ApiRequestError extends Error {
+  code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const error: ApiError = await response.json().catch(() => ({
@@ -16,7 +26,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
         message: `HTTP ${response.status}: ${response.statusText}`,
       },
     }));
-    throw new Error(error.error.message);
+    throw new ApiRequestError(error.error.code, error.error.message);
   }
   return response.json();
 }

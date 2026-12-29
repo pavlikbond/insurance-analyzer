@@ -46,16 +46,10 @@ export const appConfig = {
   reviewPriceCents: parseInt(process.env.REVIEW_PRICE_CENTS || "25000", 10), // $250 policy review
   callPriceCents: parseInt(process.env.CALL_PRICE_CENTS || "10000", 10), // $100 30-minute call add-on
 
-  // Reviewer / admin access: comma-separated list of emails
-  adminEmails: (process.env.ADMIN_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean),
-
   // Where customers book their 30-minute call after purchasing it (e.g. a Calendly link)
   callBookingUrl: process.env.CALL_BOOKING_URL || "",
 
-  // Promised turnaround, in days, used to compute a review's due date
+  // Promised turnaround, in business days, used to compute a review's due date
   reviewTurnaroundDays: parseInt(process.env.REVIEW_TURNAROUND_DAYS || "5", 10),
 };
 
@@ -76,15 +70,10 @@ const requiredEnvVars = [
 if (!process.env.STRIPE_WEBHOOK_SECRET) {
   console.warn("[config] STRIPE_WEBHOOK_SECRET is not set: the Stripe webhook will reject all events.");
 }
-if (appConfig.adminEmails.length === 0) {
-  console.warn("[config] ADMIN_EMAILS is not set: nobody will be able to access the reviewer dashboard.");
-}
 
-if (!process.env.STRIPE_WEBHOOK_SECRET) {
-  console.warn("[config] STRIPE_WEBHOOK_SECRET is not set: the Stripe webhook will reject all events.");
-}
-if (appConfig.adminEmails.length === 0) {
-  console.warn("[config] ADMIN_EMAILS is not set: nobody will be able to access the reviewer dashboard.");
+// In production these must be set, otherwise payments or sign-in would silently not work
+if (appConfig.nodeEnv === "production") {
+  requiredEnvVars.push("STRIPE_WEBHOOK_SECRET", "FRONTEND_ORIGIN", "BETTER_AUTH_URL");
 }
 
 for (const envVar of requiredEnvVars) {

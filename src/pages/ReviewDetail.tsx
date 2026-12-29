@@ -41,7 +41,14 @@ export function ReviewDetail() {
     } else if (checkoutResult === "success") {
       sync
         .mutateAsync(id)
-        .then(() => toast.success("Payment received. Thank you!"))
+        .then((result) => {
+          const isCall = searchParams.get("kind") === "call";
+          const paid = isCall ? result.callPaid : result.status !== "pending" && result.status !== "cancelled";
+          const processing = isCall ? result.callProcessing : result.reviewProcessing;
+          if (paid) toast.success("Payment received. Thank you!");
+          else if (processing) toast.info("Your payment is being processed. We'll email you as soon as it's confirmed.");
+          else toast.error("We couldn't confirm your payment yet. Refresh in a moment.");
+        })
         .catch(() => toast.error("We couldn't confirm your payment yet. Refresh in a moment."))
         .finally(() => refetch());
     }
@@ -55,6 +62,7 @@ export function ReviewDetail() {
       window.location.href = checkoutUrl;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not start checkout");
+      refetch(); // it may turn out to be paid already
     }
   };
 

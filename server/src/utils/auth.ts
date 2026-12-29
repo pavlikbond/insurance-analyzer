@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { db } from "../db/index";
 import { appConfig } from "../config/index";
 import { sendPasswordResetEmail } from "./email.js";
+import { CLIENT_IP_HEADER } from "./client-ip.js";
 
 // Get frontend origin from environment or default to Vite's default port
 const frontendOrigin = process.env.FRONTEND_ORIGIN || "http://localhost:5173";
@@ -34,6 +35,10 @@ export const auth = betterAuth({
       // This allows automatic account linking when email matches
       trustEmail: true,
     },
+  },
+  // Used for sign-in rate limits. authRoutes sets this header itself, so clients can't choose their address.
+  advanced: {
+    ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
   },
   // Enable account linking - allows linking multiple auth methods to same user
   account: {

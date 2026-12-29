@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Disclaimer } from "@/components/Disclaimer";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePricing } from "@/hooks/useReviews";
 import { formatPrice } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import {
   UserCheck,
   Shield,
@@ -44,6 +45,16 @@ const FAQ = [
   },
 ];
 
+const FAQ_JSON_LD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: FAQ.map(({ q, a }) => ({
+    "@type": "Question",
+    name: q,
+    acceptedAnswer: { "@type": "Answer", text: a },
+  })),
+});
+
 export function Home() {
   const { isAuthenticated } = useAuth();
   const { data: pricing } = usePricing();
@@ -52,7 +63,9 @@ export function Home() {
   const ctaTo = isAuthenticated ? "/upload" : "/signup";
 
   return (
-    <div className="min-h-screen">
+    <div>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: FAQ_JSON_LD }} />
+
       {/* Hero Section */}
       <section className="relative overflow-hidden bg-gradient-to-b from-primary/10 via-background to-background">
         <div className="container mx-auto px-4 py-24 md:py-32">
@@ -71,17 +84,16 @@ export function Home() {
               read yours and tell you what they find.
             </p>
             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-              <Link to={ctaTo}>
-                <Button size="lg" className="w-full sm:w-auto">
-                  Get My Policy Reviewed — {reviewPrice}
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
+              <Link to={ctaTo} className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto")}>
+                Get My Policy Reviewed — {reviewPrice}
+                <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
               {!isAuthenticated && (
-                <Link to="/signin">
-                  <Button size="lg" variant="outline" className="w-full sm:w-auto">
-                    Already have an account? Sign In
-                  </Button>
+                <Link
+                  to="/signin"
+                  className={cn(buttonVariants({ size: "lg", variant: "outline" }), "w-full sm:w-auto")}
+                >
+                  Already have an account? Sign In
                 </Link>
               )}
             </div>
@@ -232,11 +244,9 @@ export function Home() {
                     </li>
                   ))}
                 </ul>
-                <Link to={ctaTo}>
-                  <Button className="w-full">
-                    Get My Policy Reviewed
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
+                <Link to={ctaTo} className={cn(buttonVariants(), "w-full")}>
+                  Get My Policy Reviewed
+                  <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
               </CardContent>
             </Card>
@@ -304,21 +314,20 @@ export function Home() {
             <p className="mb-8 text-lg text-primary-foreground/90">
               Upload your policy today and get a personal review from someone who knows where the problems hide.
             </p>
-            <Link to={ctaTo}>
-              <Button size="lg" variant="secondary">
-                Get My Policy Reviewed — {reviewPrice}
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Button>
+            <Link to={ctaTo} className={cn(buttonVariants({ size: "lg", variant: "secondary" }))}>
+              Get My Policy Reviewed — {reviewPrice}
+              <ArrowRight className="ml-2 h-4 w-4" />
             </Link>
           </div>
         </div>
       </section>
 
-      <section className="py-8">
-        <div className="container mx-auto max-w-3xl px-4">
-          <Disclaimer className="text-center" />
+      <footer className="border-t py-8">
+        <div className="container mx-auto max-w-3xl px-4 text-center">
+          <Disclaimer />
+          <p className="mt-4 text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Insurance Analyzer</p>
         </div>
-      </section>
+      </footer>
     </div>
   );
 }

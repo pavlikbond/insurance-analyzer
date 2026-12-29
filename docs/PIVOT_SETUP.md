@@ -8,9 +8,8 @@ See `server/.env.example`. New or changed variables:
 | --- | --- |
 | `STRIPE_SECRET_KEY` | Stripe API key (use `sk_test_...` while developing) |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret printed by `stripe listen` (local) or the dashboard endpoint (production) |
-| `ADMIN_EMAILS` | Comma-separated emails allowed into the reviewer dashboard (`/admin`). Sign up with one of these first |
 | `REVIEW_PRICE_CENTS` / `CALL_PRICE_CENTS` | Default 25000 / 10000 ($250 / $100). The site reads these through `GET /api/pricing` |
-| `REVIEW_TURNAROUND_DAYS` | Default 5. Used for each review's due date |
+| `REVIEW_TURNAROUND_DAYS` | Default 5. Business days until each review is due (skips weekends and US federal holidays) |
 | `CALL_BOOKING_URL` | Optional Calendly (or similar) link shown/emailed after the call add-on is bought |
 | `FRONTEND_ORIGIN` | Used in Stripe redirect URLs and email links |
 
@@ -22,8 +21,19 @@ used (checkout is Stripe-hosted); the `@stripe/stripe-js` dependency can be remo
 `src/db/migrations/0000` is out of date relative to `schema.ts` (it still describes the old `contracts` table), so a clean
 incremental migration can't be generated. Apply the change one of two ways:
 
-- Run `server/src/db/manual/0001_human_review_pivot.sql` against your database (idempotent, additive only), or
+- Run the files in `server/src/db/manual/` against your database, in order (idempotent, additive only), or
 - From `server/`, run `npm run db:push` and review the diff drizzle shows before accepting it.
+
+### Roles
+
+Accounts are customers by default. Reviewers see the queue, write and deliver reviews. Admins can also refund and manage
+people. To make the first admin, sign up in the app, then from `server/`:
+
+```bash
+npm run admin:grant -- you@example.com
+```
+
+It changes the database in `server/.env`. Everyone else is invited from **People** (`/admin/people`).
 
 ## 3. Run locally
 
@@ -41,8 +51,8 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 1. Sign up as a normal customer. Go to **Request a review**, upload a PDF, answer the questionnaire, continue to payment.
 2. Pay with test card `4242 4242 4242 4242` (any future date, any CVC).
 3. You land on `/reviews/:id`. Status should be **In queue** with a due date (payment is applied by the webhook or the
-   post-checkout sync, whichever arrives first). A confirmation email is sent, and `ADMIN_EMAILS` get a "new review" email.
-4. Sign in as an admin email. **Reviewer** appears in the nav. Open the review, check the PDF link and the customer's answers,
+   post-checkout sync, whichever arrives first). A confirmation email is sent, and reviewers and admins get a "new review" email.
+4. Sign in as a reviewer or admin. **Reviewer** appears in the nav. Open the review, check the PDF link and the customer's answers,
    optionally click **Generate AI draft**, write the assessment, **Deliver to customer**.
 5. As the customer, the review now shows the written assessment. Buy the **30-minute call**; after payment the booking link appears.
 6. Re-test idempotency: `stripe events resend <evt_id>` for the checkout event. No duplicate payment row or emails should result.

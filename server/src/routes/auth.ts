@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { auth } from "../utils/auth";
+import { CLIENT_IP_HEADER, clientIp } from "../utils/client-ip.js";
 
 /**
  * Better Auth route handler for Fastify
@@ -23,6 +24,8 @@ export async function authRoutes(fastify: FastifyInstance) {
             headers.append(key, value.toString());
           }
         });
+
+        headers.set(CLIENT_IP_HEADER, clientIp(request));
 
         // Handle body - support both JSON and form-urlencoded for OAuth callbacks
         let body: string | URLSearchParams | undefined;

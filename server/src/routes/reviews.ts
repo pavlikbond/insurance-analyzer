@@ -8,12 +8,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 import { getPolicyDownloadUrl } from "../utils/s3.js";
-import {
-  stripe,
-  createReviewCheckoutSession,
-  createCallCheckoutSession,
-  fulfillCheckoutSession,
-} from "../utils/stripe.js";
+import { openCheckout, syncCheckoutSession, type OpenCheckoutResult } from "../utils/stripe.js";
 
 export const POLICY_TYPES = [
   "homeowners",
@@ -43,7 +38,7 @@ const createReviewSchema = z.object({
     .trim()
     .max(50)
     .refine((v) => v.replace(/\D/g, "").length >= 7, "A valid phone number is required"),
-  contactConsent: z.literal(true, { errorMap: () => ({ message: "Consent to be contacted is required" }) }),
+  contactConsent: z.literal(true, { error: "Consent to be contacted is required" }),
 });
 
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? undefined;
@@ -92,6 +87,15 @@ async function loadOwnReview(request: FastifyRequest, reply: FastifyReply, revie
   return row;
 }
 
+/** Tell the customer why there is nothing to pay. */
+function sendNotPayable(reply: FastifyReply, status: Exclude<OpenCheckoutResult["status"], "open">) {
+  const message =
+    status === "paid"
+      ? "This has already been paid for"
+      : "Your payment is still being processed. We'll email you as soon as it's confirmed.";
+  return sendErrorResponse(reply, 409, ErrorCode.VALIDATION_ERROR, message);
+}
+
 /** GET /api/pricing — public, so the request form and landing page show the configured prices. */
 async function getPricing(_request: FastifyRequest, reply: FastifyReply) {
   return reply.status(200).send({
@@ -129,33 +133,32 @@ async function createReview(request: FastifyRequest, reply: FastifyReply) {
       return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Policy not found");
     }
 
-    const [existing] = await db
-      .select()
-      .from(humanReviews)
-      .where(
-        and(
-          eq(humanReviews.contractId, policyId),
-          eq(humanReviews.userId, user.id),
-          ne(humanReviews.status, "cancelled")
+    // Re-use an unpaid review (user went back and re-submitted) so we never create duplicates. Locking the policy
+    // makes that hold for simultaneous submits too.
+    const reviewId = await db.transaction(async (tx) => {
+      await tx.select({ id: contracts.id }).from(contracts).where(eq(contracts.id, policyId)).for("update");
+      const [existing] = await tx
+        .select()
+        .from(humanReviews)
+        .where(
+          and(
+            eq(humanReviews.contractId, policyId),
+            eq(humanReviews.userId, user.id),
+            ne(humanReviews.status, "cancelled")
+          )
         )
-      )
-      .orderBy(desc(humanReviews.createdAt))
-      .limit(1);
+        .orderBy(desc(humanReviews.createdAt))
+        .limit(1);
 
-    if (existing && existing.status !== "pending") {
-      return sendErrorResponse(reply, 409, ErrorCode.VALIDATION_ERROR, "This policy already has a review in progress");
-    }
-
-    // Re-use an unpaid review (user went back and re-submitted) so we never create duplicates.
-    let reviewId: string;
-    if (existing) {
-      reviewId = existing.id;
-      await db
-        .update(humanReviews)
-        .set({ intakeAnswers: intake, contactPhone, contactConsent, updatedAt: new Date() })
-        .where(eq(humanReviews.id, reviewId));
-    } else {
-      const [created] = await db
+      if (existing) {
+        if (existing.status !== "pending") return null;
+        await tx
+          .update(humanReviews)
+          .set({ intakeAnswers: intake, contactPhone, contactConsent, updatedAt: new Date() })
+          .where(eq(humanReviews.id, existing.id));
+        return existing.id;
+      }
+      const [created] = await tx
         .insert(humanReviews)
         .values({
           userId: user.id,
@@ -166,20 +169,19 @@ async function createReview(request: FastifyRequest, reply: FastifyReply) {
           contactConsent,
         })
         .returning({ id: humanReviews.id });
-      reviewId = created.id;
+      return created.id;
+    });
+    if (!reviewId) {
+      return sendErrorResponse(reply, 409, ErrorCode.VALIDATION_ERROR, "This policy already has a review in progress");
     }
 
-    const session = await createReviewCheckoutSession({
+    const checkout = await openCheckout("review", {
       reviewId,
       customerEmail: user.email,
       policyName: policy.originalFileName,
     });
-    await db.update(humanReviews).set({ checkoutSessionId: session.id }).where(eq(humanReviews.id, reviewId));
-
-    if (!session.url) {
-      return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Could not start checkout");
-    }
-    return reply.status(201).send({ reviewId, checkoutUrl: session.url });
+    if (checkout.status !== "open") return sendNotPayable(reply, checkout.status);
+    return reply.status(201).send({ reviewId, checkoutUrl: checkout.url });
   } catch (error) {
     request.log.error(error, "Error creating review");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to create review");
@@ -246,13 +248,13 @@ async function restartCheckout(request: FastifyRequest, reply: FastifyReply) {
       return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "This review has already been paid for");
     }
 
-    const session = await createReviewCheckoutSession({
+    const checkout = await openCheckout("review", {
       reviewId: row.review.id,
       customerEmail: user.email,
       policyName: row.policy?.originalFileName ?? "your policy",
     });
-    await db.update(humanReviews).set({ checkoutSessionId: session.id }).where(eq(humanReviews.id, row.review.id));
-    return reply.status(200).send({ checkoutUrl: session.url });
+    if (checkout.status !== "open") return sendNotPayable(reply, checkout.status);
+    return reply.status(200).send({ checkoutUrl: checkout.url });
   } catch (error) {
     request.log.error(error, "Error restarting checkout");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to start checkout");
@@ -276,16 +278,13 @@ async function startCallCheckout(request: FastifyRequest, reply: FastifyReply) {
       return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "You've already purchased a call for this review");
     }
 
-    const session = await createCallCheckoutSession({
+    const checkout = await openCheckout("call", {
       reviewId: row.review.id,
       customerEmail: user.email,
       policyName: row.policy?.originalFileName ?? "your policy",
     });
-    await db
-      .update(humanReviews)
-      .set({ callCheckoutSessionId: session.id })
-      .where(eq(humanReviews.id, row.review.id));
-    return reply.status(200).send({ checkoutUrl: session.url });
+    if (checkout.status !== "open") return sendNotPayable(reply, checkout.status);
+    return reply.status(200).send({ checkoutUrl: checkout.url });
   } catch (error) {
     request.log.error(error, "Error starting call checkout");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to start checkout");
@@ -305,15 +304,19 @@ async function syncReview(request: FastifyRequest, reply: FastifyReply) {
     const row = await loadOwnReview(request, reply, id);
     if (!row) return;
 
-    for (const sessionId of [row.review.checkoutSessionId, row.review.callCheckoutSessionId]) {
-      if (!sessionId) continue;
-      const session = await stripe.checkout.sessions.retrieve(sessionId);
-      await fulfillCheckoutSession(session);
-    }
+    const { checkoutSessionId, callCheckoutSessionId } = row.review;
+    const review = checkoutSessionId ? await syncCheckoutSession(checkoutSessionId) : undefined;
+    const call = callCheckoutSessionId ? await syncCheckoutSession(callCheckoutSessionId) : undefined;
 
     const row2 = await loadOwnReview(request, reply, id);
     if (!row2) return;
-    return reply.status(200).send({ status: row2.review.status, callPaid: !!row2.review.callPaidAt });
+    return reply.status(200).send({
+      status: row2.review.status,
+      callPaid: !!row2.review.callPaidAt,
+      // Submitted with a delayed payment method and not settled yet
+      reviewProcessing: review?.payment === "processing",
+      callProcessing: call?.payment === "processing",
+    });
   } catch (error) {
     request.log.error(error, "Error syncing review");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to sync payment status");

@@ -4,12 +4,13 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import { contracts, humanReviews } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
-import { requireAdmin } from "../middleware/auth.js";
+import { requireAdmin, requireReviewer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 import { getPolicyDownloadUrl } from "../utils/s3.js";
 import { runPolicyAnalysis } from "../utils/ai-analysis.js";
 import { sendReviewDeliveredEmail } from "../utils/email.js";
+import { refundReviewPayment } from "../utils/stripe.js";
 
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? undefined;
 
@@ -57,7 +58,7 @@ async function loadReview(reviewId: string) {
 /** GET /api/admin/reviews?status= — reviewer queue, earliest due date first. Unpaid reviews are hidden by default. */
 async function listQueue(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
 
     const { status } = request.query as { status?: string };
@@ -105,7 +106,7 @@ async function listQueue(request: FastifyRequest, reply: FastifyReply) {
 /** GET /api/admin/reviews/:id */
 async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -151,7 +152,7 @@ const updateSchema = z.object({
 /** PATCH /api/admin/reviews/:id — save work in progress. First save moves queued -> in_progress. */
 async function updateReview(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -183,7 +184,7 @@ async function updateReview(request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/admin/reviews/:id/ai-draft — generate a starting draft for the reviewer. Never touches `assessment`. */
 async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -212,7 +213,7 @@ async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/admin/reviews/:id/deliver — publish the assessment to the customer and email them. */
 async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAdmin(request, reply);
+    await requireReviewer(request, reply);
     if (!request.user) return;
     const { id } = request.params as { id: string };
 
@@ -251,10 +252,37 @@ async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
   }
 }
 
+const refundSchema = z.object({ kind: z.enum(["review", "call"]) });
+
+/** POST /api/admin/reviews/:id/refund — refund the review fee or the call add-on through Stripe. Admins only. */
+async function refundReview(request: FastifyRequest, reply: FastifyReply) {
+  try {
+    await requireAdmin(request, reply);
+    if (!request.user) return;
+    const { id } = request.params as { id: string };
+    const parsed = refundSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "kind must be review or call");
+    }
+    const result = await refundReviewPayment(id, parsed.data.kind);
+    if (!result.ok) {
+      return result.code === "not_found"
+        ? sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, result.reason)
+        : sendErrorResponse(reply, 502, ErrorCode.PROCESSING_ERROR, result.reason);
+    }
+    // Not refunded yet = accepted by Stripe but still settling; the refund.updated webhook finishes the job.
+    return reply.status(200).send({ refunded: result.state === "refunded" });
+  } catch (error) {
+    request.log.error(error, "Error refunding review");
+    return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to refund");
+  }
+}
+
 export async function adminReviewsRoutes(fastify: FastifyInstance) {
   fastify.get("/api/admin/reviews", listQueue);
   fastify.get("/api/admin/reviews/:id", getReviewAdmin);
   fastify.patch("/api/admin/reviews/:id", updateReview);
   fastify.post("/api/admin/reviews/:id/ai-draft", generateAiDraft);
   fastify.post("/api/admin/reviews/:id/deliver", deliverReview);
+  fastify.post("/api/admin/reviews/:id/refund", refundReview);
 }

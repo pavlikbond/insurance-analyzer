@@ -72,7 +72,10 @@ export function useSyncReview() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
-      apiRequest<{ status: ReviewStatus; callPaid: boolean }>(`/reviews/${id}/sync`, { method: "POST" }),
+      apiRequest<{ status: ReviewStatus; callPaid: boolean; reviewProcessing: boolean; callProcessing: boolean }>(
+        `/reviews/${id}/sync`,
+        { method: "POST" }
+      ),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.all }),
   });
 }
@@ -124,6 +127,18 @@ export function useAdminDeliver(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => apiRequest<{ success: boolean }>(`/admin/reviews/${id}/deliver`, { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.adminDetail(id) });
+      queryClient.invalidateQueries({ queryKey: ["admin", "reviews", "queue"] });
+    },
+  });
+}
+
+export function useAdminRefund(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (kind: "review" | "call") =>
+      apiRequest<{ refunded: boolean }>(`/admin/reviews/${id}/refund`, { method: "POST", body: JSON.stringify({ kind }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.adminDetail(id) });
       queryClient.invalidateQueries({ queryKey: ["admin", "reviews", "queue"] });

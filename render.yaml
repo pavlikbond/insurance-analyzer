@@ -1,0 +1,65 @@
+# Render Blueprint: preprod environment.
+# Create via Render dashboard > New > Blueprint, pointing at this repo.
+# Values marked `sync: false` are prompted for on first deploy; see docs/DEPLOY.md.
+databases:
+  - name: insurance-db
+    plan: basic-256mb
+    region: oregon
+    databaseName: insurance
+    user: insurance
+
+services:
+  # API + built React app, one origin (so cookies and Stripe redirects are simple).
+  - type: web
+    name: insurance-app
+    runtime: node
+    region: oregon
+    plan: starter
+    # --include=dev: the build needs typescript, vite and esbuild
+    buildCommand: npm ci --include=dev && npm run build && cd server && npm ci --include=dev && npm run build
+    startCommand: cd server && node dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_URL
+        fromDatabase:
+          name: insurance-db
+          property: connectionString
+      # Set both to the service URL (https://insurance-app-xxxx.onrender.com) after the first deploy
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: us-east-1
+      - key: S3_BUCKET_NAME
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: CALL_BOOKING_URL
+        sync: false
+      - key: REVIEW_PRICE_CENTS
+        value: 25000
+      - key: CALL_PRICE_CENTS
+        value: 10000
+      - key: REVIEW_TURNAROUND_DAYS
+        value: 5

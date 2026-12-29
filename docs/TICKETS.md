@@ -194,3 +194,301 @@ All user-supplied text must be HTML-escaped.
 3. Write a short `docs/PIVOT_SETUP.md`: env vars, running the migration, `stripe listen --forward-to
    localhost:3001/api/stripe/webhook`, setting `ADMIN_EMAILS`, test card, and the end-to-end manual test script.
 4. Update this file with final status per ticket.
+
+---
+
+# One app, working end to end — Tickets
+
+**Status of this section: APPROVED by the owner.**
+
+## Decision
+
+- **One React app.** The landing page, sign-in, dashboard and reviews all live in `src/`. The separate Astro project in
+  `site/` is removed. The server and its single-origin setup stay as they are.
+- **Why not Astro with React inside it?** It works, but everything behind sign-in would still run as the same React app
+  inside an Astro page. We would add a second framework and router to maintain, for the benefit of one page.
+- **What we give up:** the landing page is no longer static HTML, so it loads a little slower and is weaker for crawlers
+  that don't run JavaScript. T15 covers page titles and link previews. If search traffic becomes important, pre-render
+  that one page later.
+
+**Order:** T13 -> T14 -> T15 -> T16 -> T17 -> T18 -> T19 -> T20. T14 to T16 go in before PR #1 is merged.
+
+## T13 — Bug: "Continue to payment" returns 500
+
+**Status: PARTIAL (development database fixed on 2026-12-27; step 2 open)**
+
+**Why:** the database never received the T1 changes, so queries failed with `column "intake_answers" does not exist`.
+Nothing warned us, because migration 0000 is out of date and the T1 SQL has to be run by hand.
+
+**Steps**
+1. DONE: run `server/src/db/manual/0001_human_review_pivot.sql` against the development database.
+2. Replace the stale migrations with a fresh baseline that matches `schema.ts`, so `npm run db:migrate` builds a new
+   database and applies later changes. Mark the baseline as already applied on the existing database.
+
+**Acceptance:** submitting a policy opens the Stripe page; `db:migrate` on an empty database gives the same schema as
+`schema.ts`, and on the existing database it changes nothing.
+
+## T14 — Bring the landing page back into the React app
+
+**Status: DONE**
+
+**Steps**
+1. Restore `src/pages/Home.tsx` from git (`16fd7a5`) at `/`, inside `LandingLayout`. Carry over any newer wording from
+   `site/src/pages/index.astro`. Prices keep coming from `/api/pricing`.
+2. Delete `RootRedirect.tsx`.
+3. Make the main button go to `/upload` when signed in and `/signup` when signed out.
+
+**Acceptance:** `localhost:5173` shows the landing page whether signed in or out; every button on it works.
+
+## T15 — Remove the Astro site
+
+**Status: DONE (no canonical link, `og:url`, `og:image` or sitemap: they need the final domain, see the go-live checklist in `docs/DEPLOY.md`)**
+
+**Depends on:** T14
+
+**Steps**
+1. Delete `site/` and its entries in `.gitignore` and `eslint.config.js`.
+2. Remove `insurance-site` from `render.yaml`, and `PUBLIC_APP_URL` / `SITE_URL` from `docs/DEPLOY.md`.
+3. Move what is worth keeping into the app: favicon, `robots.txt`, FAQ structured data, and link-preview tags in
+   `index.html`.
+
+**Acceptance:** no references to `site/` or Astro remain; the root build passes; one web service in `render.yaml`.
+
+## T16 — Fix navigation
+
+**Status: DONE (checked in a browser against a stand-in API; real Google sign-in and a real return from Stripe are covered by T18)**
+
+**Depends on:** T14
+
+**Why:** signing out goes to `/signin`, and the logo and "Home" led back there too, so visitors could never reach the
+landing page. Signing in always lands on the dashboard, even from a link to a specific review.
+
+**Steps**
+1. Signing out goes to `/`, from both headers and the mobile menu.
+2. Logo: landing page when signed out, dashboard when signed in.
+3. Use one header with signed-in and signed-out states instead of `Header` plus `LandingHeader`.
+4. `ProtectedRoute` remembers the requested page and returns there after sign-in, including Google sign-in. Only accept
+   paths inside the app. Email links to `/reviews/:id` depend on this.
+5. Unknown URLs show a "page not found" screen instead of silently redirecting.
+
+**Acceptance:** each of these works on desktop and mobile widths: sign out; logo signed in and out; open a review link
+while signed out, then sign in; the browser Back button after sign-in and after returning from Stripe; a mistyped URL.
+
+## T17 — One command to start everything
+
+**Steps**
+1. `npm run dev` at the root starts the app and the server together, with labelled output.
+2. `npm run dev:stripe` does the same plus `stripe listen`.
+3. Update `README.md` with first-time setup and these commands.
+
+**Acceptance:** from a fresh clone, following the README leads to a working app with one terminal.
+
+## T18 — Test the whole customer journey
+
+**Depends on:** T13, T14, T16, T21 to T25
+
+**Steps**
+1. Sign up, upload a policy, pay with `4242 4242 4242 4242`, see "Payment received" and the review in the queue.
+2. As the reviewer: write and deliver the review. As the customer: read it and buy the call.
+3. Go back from the Stripe page without paying, then pay. Try a declined card (`4000 0000 0000 0002`).
+4. Refund a review and check that it becomes cancelled.
+5. Log anything confusing or broken as a new ticket.
+
+**Acceptance:** all steps pass, with `200` for every event in `stripe listen` and the expected emails received.
+
+## T19 — Stripe before launch
+
+**Steps**
+1. Upgrade the Stripe library from 17.x to the current major version, with the payment tests passing.
+2. Switch to a restricted key (`rk_`) with only the permissions the server uses.
+
+**Acceptance:** `npm test` in `server/` passes, and T18 steps 1 to 4 pass again with the restricted key.
+
+## T20 — First deploy to Render (test mode)
+
+**Depends on:** T13 to T18, T21 to T25, PR #1 merged
+
+**Steps**
+1. Validate `render.yaml`, create the blueprint, and have the owner review the plan and cost before approving it.
+2. Set the real URLs, create the tables, create the Stripe endpoint with the events in `docs/DEPLOY.md`, and set its
+   secret.
+3. Add the Render address to Google sign-in and to the S3 CORS rule.
+4. Check in the logs that requests show the visitor's own address (T27), and that a faked `X-Forwarded-For` doesn't change it.
+
+**Acceptance:** T18 passes on the Render URL.
+
+---
+
+# Admins, reviewers and invitations — Tickets
+
+**Status of this section: APPROVED by the owner.**
+
+## Decision
+
+- **Roles:** customer (default), reviewer, admin. Admins can do everything reviewers can. Reviewers see the whole queue,
+  write and deliver reviews. Only admins refund and manage people.
+- **Invitations, not temporary passwords:** an admin enters an email and gets a link. The person signs up or in with their
+  own password or Google and accepts. Links work once, only for that email, and expire after 7 days.
+- **First admin:** a command run in `server/`. `ADMIN_EMAILS` is removed: sign-up doesn't verify emails, so anyone could
+  register a listed address and get in.
+- **Out of scope:** assigning reviews to one reviewer, and reviewer bios or photos shown to customers.
+
+**Order:** T21 -> T22 -> T23 -> T24 -> T25, all before T18 and T20.
+
+## T21 — Roles
+
+**Status: DONE (the owner still has to run `admin:grant` for their own account)**
+
+**Steps**
+1. Add `role` to the user table (default `customer`), a role-change log, and an invitations table, as an idempotent,
+   add-only SQL file in `server/src/db/manual/`. A client can never set its own role through sign-up or profile updates.
+2. Replace `requireAdmin` with checks for "reviewer or admin" and "admin only", reading the role from the database on
+   every request. Refunds become admin only.
+3. Return the role from `GET /api/user/me`. Today it omits `isAdmin`, so the Reviewer menu can never appear.
+4. Add `npm run admin:grant -- <email>` for an existing account. It logs the change.
+5. Remove `ADMIN_EMAILS` from the code, `render.yaml`, `.env.example` and the docs, and document the command.
+
+**Acceptance:** each role reaches exactly the routes it should; a revoked reviewer is refused on their next request.
+
+## T22 — People and invitations API
+
+**Status: DONE**
+
+**Depends on:** T21
+
+**Steps**
+1. Admin only: list and search accounts, change a role, list invitations, invite, replace and cancel an invitation.
+2. Invitee: look up an invitation by token, and accept it while signed in with the invited email.
+3. Store only a hash of the token. Accepting is atomic, so a link can't be used twice.
+4. Admins can't change their own role, and the last admin can't be removed, including by simultaneous requests.
+5. Someone who registered the invited email beforehand must not keep access to the account once it becomes a reviewer.
+
+**Acceptance:** all of the above enforced by the server, with clear error messages.
+
+## T23 — Admin pages
+
+**Status: DONE (checked in a browser against a throwaway database; real Google sign-in is covered by T18)**
+
+**Depends on:** T22
+
+**Steps**
+1. `/admin/reviews` is the queue; `/admin` redirects there.
+2. `/admin/people` (admins only): accounts with search and role changes, invitations with copy link, replace and cancel.
+   Confirm before changing a role, and warn when the account's email is unverified.
+3. `/invite/:token`: explains the invitation, leads through sign-up or sign-in and back, then accepts. Handles expired,
+   used, cancelled and wrong-account cases.
+4. Menus and buttons match the role; reviewers don't see refund buttons.
+
+**Acceptance:** the whole invite journey works at desktop and mobile widths.
+
+## T24 — Emails
+
+**Status: DONE (checked with a stand-in for Resend; no real email was sent)**
+
+**Depends on:** T21
+
+**Steps**
+1. New reviews and call purchases go to reviewers and admins. Refunds, disputes and payment problems go to admins only.
+2. Add the invitation email. If sending fails, say so and offer the link to copy: Resend's test sender only delivers to
+   the account owner until a domain is verified.
+
+**Acceptance:** recipients come from current roles in the database; recipients don't see each other's addresses.
+
+## T25 — Tests
+
+**Status: DONE**
+
+**Depends on:** T21 to T24
+
+**Steps**
+1. Every admin route against signed-out, customer, reviewer and admin.
+2. Invitations: accept, expired, reused, cancelled, replaced, wrong email, simultaneous accepts.
+3. Revoking, own role, last admin, setting a role through sign-up or profile update, and email recipients.
+
+**Acceptance:** `npm test` in `server/` passes, including the existing payment tests.
+
+---
+
+# Before the first deploy — Tickets
+
+## T26 — Due dates count business days
+
+**Status: DONE**
+
+**Why:** the site promises 3–5 business days, but the due date was 5 calendar days after payment.
+
+**Steps**
+1. Count business days in US Eastern time, skipping weekends and US federal holidays (including observed days). Reviews
+   are due at 5 pm Eastern. The day of payment isn't counted.
+
+**Acceptance:** a payment on Sunday 27 December 2026 is due Monday 4 January 2027. Existing reviews keep their date.
+
+## T27 — Rate limits can't be dodged with a fake address
+
+**Status: DONE (one check left for the first deploy, see T20)**
+
+**Why:** the server believed the address in `X-Forwarded-For`, which any caller can set, so every limit, including the
+one on sign-in attempts, could be avoided.
+
+**Steps**
+1. On Render, use `CF-Connecting-IP`, which is overwritten on every public request. Elsewhere, use the connection itself.
+2. Use that address for API limits, sign-in limits, stored sessions and logs.
+
+**Acceptance:** faking the header doesn't reset a limit, and one visitor's limit doesn't affect another.
+
+---
+
+# Reviewer experience — Tickets (for later)
+
+**Status of this section: BACKLOG. Not needed for the first test deploy.**
+
+## T28 — A proper text editor for reviews
+
+**Why:** reviewers write raw markdown today. They should format text the way they would in Word or Google Docs.
+
+**Steps**
+1. Replace the markdown box on the reviewer page with a formatting editor: headings, bold, italic, bullet and numbered
+   lists, links, undo. Usual keyboard shortcuts work, and text pasted from Word or Google Docs keeps its basic formatting.
+2. Keep storing markdown, so existing reviews, the customer page (`MarkdownContent`) and the PDF export keep working. Only
+   offer formatting that all three can show.
+3. "Insert into assessment" for the AI draft puts formatted text into the editor.
+4. Warn before leaving the page with unsaved changes.
+5. Remove the word "markdown" from the page. Keep a customer preview only if the editor doesn't already look the same.
+
+**Acceptance:** a review with every supported format looks the same in the editor, on the customer page and in the PDF; a
+review written before this change opens, saves and displays unchanged; usable at mobile width.
+
+## T29 — Edit a review after it has been delivered
+
+**Why:** the server and page already allow this, but every save changes what the customer sees immediately, without telling
+them, and nothing records what changed. A delivered review can even be saved empty.
+
+**Steps**
+1. After delivery, show "Edit review". Changes stay a draft until the reviewer chooses "Publish update".
+2. On publishing, offer "Email the customer about this update", on by default. Turn it off for typo fixes.
+3. The customer sees "Updated on <date>" on the review.
+4. Keep each published version with who published it and when. Admins and reviewers can view earlier versions.
+5. The server refuses to publish an empty review. Internal notes stay editable at any time and are never published.
+
+**Acceptance:** the customer never sees unpublished edits; publishing updates the page, the date and, if chosen, sends one
+email; earlier versions can be viewed; an empty update is refused.
+
+## T30 — Reviewers and admins land on their own workspace
+
+**Why:** staff see the customer menu (Dashboard, Policies, Reviews) and land on a dashboard asking them to request a
+review. Their dashboard should be the review queue.
+
+**Decision:** a staff account is for work only. Staff who want a review of their own policy use a separate customer account.
+
+**Steps**
+1. Menu for reviewers: Queue. For admins: Queue, People. Hide Dashboard, Policies and Reviews for both, on desktop and mobile.
+2. Staff go to `/admin/reviews` after signing in, from the logo, from `/dashboard` and after accepting an invitation. A
+   link they opened before signing in still wins.
+3. Other customer pages (`/upload`, `/policies`, `/reviews`) send staff to the queue, and the landing page's main button
+   says "Go to queue". The server refuses new uploads and reviews from staff accounts.
+4. Someone promoted while they have policies or reviews of their own keeps that data. It reappears if their role is
+   revoked. The People page mentions this before promoting such an account.
+5. Avoid flashing the customer menu while the role is loading.
+
+**Acceptance:** each role sees only its own menu and home page; an old email link to `/reviews/:id` opened by staff leads
+to the queue; revoking a role brings the customer view and data back.
