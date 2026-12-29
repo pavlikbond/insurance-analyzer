@@ -30,6 +30,9 @@ const EMAIL_LOGO = `<img src="${frontendOrigin}/logo-white.png" alt="Vetted Cove
  * Generate HTML email template for password reset
  */
 function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): string {
+  // Anyone can sign up with another person's address, so the name must not be able to add markup or links
+  const name = escapeHtml(displayName);
+  const url = escapeHtml(resetUrl);
   return `
     <!DOCTYPE html>
     <html>
@@ -45,7 +48,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
         </div>
         
         <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none;">
-          <p style="font-size: 16px; margin-top: 0; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">Hi ${displayName},</p>
+          <p style="font-size: 16px; margin-top: 0; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">Hi ${name},</p>
           
           <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
             We received a request to reset your password for your Vetted Coverage account. If you didn't make this request, you can safely ignore this email.
@@ -56,7 +59,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
           </p>
           
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${resetUrl}" 
+            <a href="${url}"
                style="display: inline-block; background: ${EMAIL_COLORS.primary}; color: ${EMAIL_COLORS.primaryForeground}; padding: 12px 30px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">
               Reset Password
             </a>
@@ -71,7 +74,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
           </p>
           
           <p style="font-size: 12px; color: ${EMAIL_COLORS.mutedForeground}; word-break: break-all; background: ${EMAIL_COLORS.muted}; padding: 10px; border-radius: 4px; margin: 10px 0;">
-            ${resetUrl}
+            ${url}
           </p>
           
           <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; line-height: 1.6;">
