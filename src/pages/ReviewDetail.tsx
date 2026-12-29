@@ -168,6 +168,11 @@ export function ReviewDetail() {
             <div>
               <CardTitle>Your written review</CardTitle>
               <CardDescription>Prepared by an insurance professional who reviewed your policy personally</CardDescription>
+              {review.assessmentUpdatedAt && (
+                <p className="mt-1 text-sm font-medium">
+                  Updated on {new Date(review.assessmentUpdatedAt).toLocaleDateString()}
+                </p>
+              )}
             </div>
             <Button variant="outline" onClick={handleDownloadPdf} disabled={isExporting}>
               <Download className="mr-2 h-4 w-4" />

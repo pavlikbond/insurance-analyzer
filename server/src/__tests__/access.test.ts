@@ -109,6 +109,7 @@ describe("who can reach what", () => {
     ["PATCH /api/admin/reviews/:id", {}, 404, 404],
     ["POST /api/admin/reviews/:id/ai-draft", undefined, 404, 404],
     ["POST /api/admin/reviews/:id/deliver", undefined, 404, 404],
+    ["POST /api/admin/reviews/:id/publish", { assessment: "text" }, 404, 404],
     ["POST /api/admin/reviews/:id/refund", { kind: "review" }, 403, 404],
     ["GET /api/admin/people", undefined, 403, 200],
     ["PATCH /api/admin/people/:id/role", { role: "reviewer" }, 403, 404],

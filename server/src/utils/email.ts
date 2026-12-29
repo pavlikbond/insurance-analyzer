@@ -268,6 +268,18 @@ export async function sendReviewDeliveredEmail(ctx: ReviewEmailContext): Promise
   await sendEmailSafely(ctx.customerEmail, `Your policy review is ready: ${ctx.policyName}`, html, "review delivered email");
 }
 
+/** Customer: the delivered review was changed. */
+export async function sendReviewUpdatedEmail(ctx: ReviewEmailContext): Promise<void> {
+  const html = renderEmailLayout(
+    "Your review was updated",
+    `<p style="margin-top: 0;">Hi ${escapeHtml(ctx.customerName || "there")},</p>
+     <p>We've updated your written review of <strong>${escapeHtml(ctx.policyName)}</strong>. The latest version is in your
+     account.</p>`,
+    { label: "Read your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+  );
+  await sendEmailSafely(ctx.customerEmail, `Your policy review was updated: ${ctx.policyName}`, html, "review updated email");
+}
+
 /** Customer (booking link) + heads-up to reviewers and admins after the call add-on is purchased. */
 export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookingUrl?: string }): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
