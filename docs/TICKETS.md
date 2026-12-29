@@ -506,3 +506,42 @@ to the queue; revoking a role brings the customer view and data back.
 
 **Acceptance:** an unverified account can't sign in or upload; resetting the password or using Google shuts out whoever
 registered the address first.
+
+---
+
+# Found in review — Tickets
+
+## T32 — Customers could still get the AI analysis
+
+**Status: DONE**
+
+**Why:** the UI was removed in T9, but the routes stayed. Any signed-in customer could generate and read a full AI report.
+
+**Steps**
+1. Delete the `/api/analyses` routes, `GET /api/policies/:id/analysis` and their email. The `analyses` table stays.
+
+**Acceptance:** those routes return 404. The only AI route is the reviewer draft under `/api/admin`.
+
+## T33 — Saving on the Settings page fails
+
+**Why:** the page sends `PATCH /api/user/me`, but the server only has `GET`.
+
+**Acceptance:** a customer can change their name and still sees it after reloading.
+
+## T34 — Run the tests on pull requests
+
+**Why:** merging to `master` deploys, and nothing runs the tests first.
+
+**Acceptance:** each pull request runs the server tests and type check, and the web build.
+
+## T35 — Privacy policy and terms pages
+
+**Why:** the app collects policy PDFs, phone numbers and contact consent, and has neither page. Needed before real
+customers; the owner has to approve the wording.
+
+**Acceptance:** both pages are linked from the footer and the sign-up page.
+
+## T36 — Cleanup
+
+1. Split the web bundle (1.37 MB) so the landing page loads less.
+2. Remove leftovers of the subscription product, such as the plan fields in `/api/user/me`.

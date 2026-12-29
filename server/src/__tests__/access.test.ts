@@ -135,6 +135,18 @@ describe("who can reach what", () => {
   });
 });
 
+describe("AI output", () => {
+  // Customers must never get AI text: the only AI route is the reviewer's draft under /api/admin.
+  it.each(["POST /api/analyses", "GET /api/analyses", "GET /api/analyses/:id", "GET /api/policies/:id/analysis"])(
+    "has no customer route %s",
+    async (route) => {
+      const [method, url] = route.replace(":id", NO_ID).split(" ") as ["GET" | "POST", string];
+      const customer = await signUp("customer@example.com");
+      expect((await call(method, url, customer, method === "POST" ? { policyId: NO_ID } : undefined)).statusCode).toBe(404);
+    }
+  );
+});
+
 describe("roles", () => {
   it("can't be set through sign-up or a profile update", async () => {
     const res = await call("POST", "/api/auth/sign-up/email", undefined, {

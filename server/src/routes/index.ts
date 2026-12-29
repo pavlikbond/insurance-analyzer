@@ -2,7 +2,6 @@ import type { FastifyInstance } from "fastify";
 import { authRoutes } from "./auth";
 import { policiesRoutes } from "./policies";
 import { userRoutes } from "./user";
-import { analysesRoutes } from "./analyses";
 import { reviewsRoutes } from "./reviews";
 import { adminReviewsRoutes } from "./admin-reviews";
 import { adminPeopleRoutes } from "./admin-people";
@@ -18,9 +17,6 @@ export async function registerRoutes(fastify: FastifyInstance) {
 
   // Register user routes
   await fastify.register(userRoutes);
-
-  // Register analysis routes
-  await fastify.register(analysesRoutes);
 
   // Human review flow (customer-facing)
   await fastify.register(reviewsRoutes);
