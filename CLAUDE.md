@@ -15,9 +15,23 @@ for $100. AI only writes an optional draft that reviewers see and customers neve
 | `render.yaml` | Hosting on Render |
 | `docs/DEPLOY.md` | Deploying, service setup and the go-live checklist |
 | `docs/PIVOT_SETUP.md` | Local setup and a manual test script |
-| `docs/TICKETS.md` | Decisions, finished work and backlog. Check it before planning work, and update it after |
+| `docs/TICKETS.md` | Past decisions and finished tickets. New tickets go on Trello (below) |
 
 `README.md` and the other files in `docs/` mostly describe the original AI-only subscription product. Trust the code over them.
+
+## Tickets and issues
+
+Work is tracked on the [insurance analyzer Trello board](https://trello.com/b/pugOSCLm/insurance-analyzer), in the lists
+**Backlog**, **In progress** and **Done**. If Trello isn't reachable, say so and list what needs adding.
+
+- Check the board before planning work.
+- Name cards `T<number> — <title>`, taking the next unused number from the board and `docs/TICKETS.md`. Include why it
+  matters and how to tell it's done.
+- Move a card to **In progress** when starting it, and to **Done** once it's merged to `master`.
+- **Watch for problems while doing other work**: bugs, security gaps, missing tests, out-of-date docs. Add each one to
+  **Backlog** without being asked, after checking it isn't already there, and mention it in your reply. Don't fix it
+  unless it's part of the current task.
+- Never put secrets or customer data on a card.
 
 ## Commands
 
