@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Creates the private S3 bucket, browser-upload CORS and a least-privilege IAM user for the app.
-# Usage: scripts/setup-s3.sh <bucket-name> <app-origin> [region]
-#   e.g. scripts/setup-s3.sh insurance-analyzer-preprod-uploads https://insurance-app-xxxx.onrender.com us-east-1
+# Creates a private S3 bucket and an IAM user that can only read, add and delete files in that bucket.
+# Usage: scripts/setup-s3.sh <bucket-name> [region]
+#   e.g. scripts/setup-s3.sh insurance-analyzer-prod-uploads us-east-1
 # Prints the access key at the end: put it in Render env vars, it is not shown again.
 # Needs the AWS CLI logged in with rights to create buckets and IAM users.
 set -euo pipefail
 
 BUCKET="${1:?bucket name required}"
-ORIGIN="${2:?app origin required (https://...)}"
-REGION="${3:-us-east-1}"
+REGION="${2:-us-east-1}"
 IAM_USER="${BUCKET}-app"
 
 echo "Creating bucket $BUCKET in $REGION"
@@ -24,14 +23,16 @@ aws s3api put-public-access-block --bucket "$BUCKET" \
 aws s3api put-bucket-encryption --bucket "$BUCKET" \
   --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 
-# Uploads go through the API server; this CORS rule only covers browser reads of presigned download URLs.
-aws s3api put-bucket-cors --bucket "$BUCKET" --cors-configuration "{
-  \"CORSRules\": [{
-    \"AllowedOrigins\": [\"$ORIGIN\"],
-    \"AllowedMethods\": [\"GET\", \"PUT\", \"HEAD\"],
-    \"AllowedHeaders\": [\"*\"],
-    \"ExposeHeaders\": [\"ETag\"],
-    \"MaxAgeSeconds\": 3000
+# Refuse unencrypted (plain HTTP) connections. No CORS rule: uploads go through the server and downloads are plain links.
+aws s3api put-bucket-policy --bucket "$BUCKET" --policy "{
+  \"Version\": \"2012-10-17\",
+  \"Statement\": [{
+    \"Sid\": \"HttpsOnly\",
+    \"Effect\": \"Deny\",
+    \"Principal\": \"*\",
+    \"Action\": \"s3:*\",
+    \"Resource\": [\"arn:aws:s3:::$BUCKET\", \"arn:aws:s3:::$BUCKET/*\"],
+    \"Condition\": {\"Bool\": {\"aws:SecureTransport\": \"false\"}}
   }]
 }"
 

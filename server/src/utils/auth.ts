@@ -26,6 +26,8 @@ export const auth = betterAuth({
       await sendPasswordResetEmail(user.email, user.name || undefined, url);
     },
     resetPasswordTokenExpiresIn: 3600, // Token expires in 1 hour (3600 seconds)
+    // Sign out every device, so someone who knew the old password doesn't stay signed in
+    revokeSessionsOnPasswordReset: true,
   },
   socialProviders: {
     google: {

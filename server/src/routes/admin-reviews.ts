@@ -113,7 +113,7 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
     const row = await loadReview(id);
     if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
 
-    const pdfUrl = row.policy ? await getPolicyDownloadUrl(row.policy.s3Bucket, row.policy.s3Key) : undefined;
+    const pdfUrl = await getPolicyDownloadUrl(row.policy);
     return reply.status(200).send({
       id: row.review.id,
       status: row.review.status,
@@ -190,7 +190,7 @@ async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
 
     const row = await loadReview(id);
     if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
-    if (!row.policy) return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "The policy for this review no longer exists");
+    if (!row.policy || row.policy.isDeleted) return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "The policy for this review no longer exists");
 
     let draft: string;
     try {

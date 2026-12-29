@@ -141,7 +141,8 @@ export function Policies() {
           <DialogHeader>
             <DialogTitle>Delete Policy</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete this policy? This action cannot be undone.
+              This permanently deletes the PDF and cancels any unpaid review request. A review you've already received
+              stays available under Reviews. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
