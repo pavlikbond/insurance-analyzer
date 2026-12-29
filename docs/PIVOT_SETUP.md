@@ -48,7 +48,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 2. Pay with test card `4242 4242 4242 4242` (any future date, any CVC).
 3. You land on `/reviews/:id`. Status should be **In queue** with a due date (payment is applied by the webhook or the
    post-checkout sync, whichever arrives first). A confirmation email is sent, and reviewers and admins get a "new review" email.
-4. Sign in as a reviewer or admin. **Reviewer** appears in the nav. Open the review, check the PDF link and the customer's answers,
+4. Sign in as a reviewer or admin. They land on the queue, and **Queue** is in the nav. Open the review, check the PDF link and the customer's answers,
    optionally click **Generate AI draft**, write the assessment, **Deliver to customer**.
 5. As the customer, the review now shows the written assessment. Buy the **30-minute call**; after payment the booking link appears.
 6. Re-test idempotency: `stripe events resend <evt_id>` for the checkout event. No duplicate payment row or emails should result.

@@ -5,10 +5,12 @@ import { toast } from "sonner";
 import { AlertCircle } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAcceptInvitation, useInvitation } from "@/hooks/usePeople";
+import { useUser } from "@/hooks/useUser";
 import { authClient, signOut } from "@/lib/auth-client";
 import { ApiRequestError } from "@/lib/api";
 import { clearPendingInvite, getPendingInvite, savePendingInvite } from "@/lib/pending-invite";
 import { withReturnPath } from "@/lib/return-path";
+import { homePath, isStaff } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -62,6 +64,7 @@ export function Invite() {
 function PendingInvite() {
   const [token] = useState(getPendingInvite);
   const { user, isLoading: isAuthLoading } = useAuth();
+  const { data: profile } = useUser();
   const { data: invitation, error, isLoading, refetch } = useInvitation(token);
 
   if (!token) {
@@ -92,8 +95,8 @@ function PendingInvite() {
             : "Ask the person who invited you for a new link."
         }
       >
-        <Link to={user ? "/dashboard" : "/signin"} className={cn(buttonVariants({ variant: "outline" }))}>
-          {user ? "Go to dashboard" : "Sign in"}
+        <Link to={user ? homePath(profile?.role) : "/signin"} className={cn(buttonVariants({ variant: "outline" }))}>
+          {!user ? "Sign in" : isStaff(profile?.role) ? "Go to queue" : "Go to dashboard"}
         </Link>
       </InviteCard>
     );
@@ -206,6 +209,10 @@ function AcceptForm({ token, userId }: { token: string; userId: string }) {
       <Button type="submit" className="w-full" disabled={accept.isPending}>
         {accept.isPending ? "Accepting..." : "Accept invitation"}
       </Button>
+      <p className="text-sm text-muted-foreground">
+        Staff accounts are for work only: any policies and reviews of your own on this account are hidden while you have
+        access. For your own policy, use a separate customer account.
+      </p>
       <p className="text-sm text-muted-foreground">For security, this signs you out on your other devices.</p>
     </form>
   );

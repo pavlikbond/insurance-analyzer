@@ -5,7 +5,7 @@ import { eq, and, sql, desc } from "drizzle-orm";
 import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
 import { contracts, humanReviews, type Contract } from "../db/schema.js";
-import { requireAuth } from "../middleware/auth.js";
+import { requireAuth, requireCustomer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 import { deletePolicyFile, getPolicyDownloadUrl, s3Client } from "../utils/s3.js";
@@ -143,13 +143,9 @@ async function uploadPolicy(request: FastifyRequest, reply: FastifyReply) {
   try {
     request.log.info("Starting policy upload");
 
-    // Require authentication
-    await requireAuth(request, reply);
+    await requireCustomer(request, reply);
     const user = request.user;
-    if (!user) {
-      request.log.warn("Authentication failed or user not found");
-      return;
-    }
+    if (!user) return;
 
     request.log.info("User authenticated, parsing multipart data");
 

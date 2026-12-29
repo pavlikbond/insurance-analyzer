@@ -25,6 +25,7 @@ import { AdminQueue } from "@/pages/admin/AdminQueue";
 import { AdminReviewDetail } from "@/pages/admin/AdminReviewDetail";
 import { AdminPeople } from "@/pages/admin/AdminPeople";
 import { AdminRoute } from "@/components/AdminRoute";
+import { CustomerRoute } from "@/components/CustomerRoute";
 import { Settings } from "@/pages/Settings";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
@@ -65,12 +66,14 @@ function App() {
                 </ProtectedRoute>
               }
             >
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/policies" element={<Policies />} />
-              <Route path="/policies/:id" element={<PolicyDetail />} />
-              <Route path="/upload" element={<Upload />} />
-              <Route path="/reviews" element={<Reviews />} />
-              <Route path="/reviews/:id" element={<ReviewDetail />} />
+              <Route element={<CustomerRoute />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/policies" element={<Policies />} />
+                <Route path="/policies/:id" element={<PolicyDetail />} />
+                <Route path="/upload" element={<Upload />} />
+                <Route path="/reviews" element={<Reviews />} />
+                <Route path="/reviews/:id" element={<ReviewDetail />} />
+              </Route>
               <Route path="/admin" element={<Navigate to="/admin/reviews" replace />} />
               <Route
                 path="/admin/reviews"

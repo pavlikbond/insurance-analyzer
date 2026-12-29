@@ -73,6 +73,16 @@ async function requireRole(request: FastifyRequest, reply: FastifyReply, roles: 
   }
 }
 
+// Middleware for what only customers may do: adding policies, requesting reviews and paying. Staff accounts are for work only.
+export async function requireCustomer(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  return requireRole(
+    request,
+    reply,
+    ["customer"],
+    "Staff accounts can't upload policies or buy reviews. Use a separate customer account for your own policy."
+  );
+}
+
 // Middleware to require a reviewer or an admin. Sends 401/403 itself and leaves request.user unset on failure.
 export async function requireReviewer(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   return requireRole(request, reply, ["reviewer", "admin"], "Reviewer access required");

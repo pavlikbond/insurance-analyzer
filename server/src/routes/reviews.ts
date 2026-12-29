@@ -4,7 +4,7 @@ import { z } from "zod";
 import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
 import { contracts, humanReviews } from "../db/schema.js";
-import { requireAuth } from "../middleware/auth.js";
+import { requireAuth, requireCustomer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
 import { getPolicyDownloadUrl } from "../utils/s3.js";
@@ -108,7 +108,7 @@ async function getPricing(_request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/reviews — create (or re-use an unpaid) review for a policy and start checkout. */
 async function createReview(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAuth(request, reply);
+    await requireCustomer(request, reply);
     const user = request.user;
     if (!user) return;
 
@@ -243,7 +243,7 @@ async function getReview(request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/reviews/:id/checkout — restart payment for an unpaid review. */
 async function restartCheckout(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAuth(request, reply);
+    await requireCustomer(request, reply);
     const user = request.user;
     if (!user) return;
     const { id } = request.params as { id: string };
@@ -270,7 +270,7 @@ async function restartCheckout(request: FastifyRequest, reply: FastifyReply) {
 /** POST /api/reviews/:id/call-checkout — buy the 30-minute call add-on (after delivery). */
 async function startCallCheckout(request: FastifyRequest, reply: FastifyReply) {
   try {
-    await requireAuth(request, reply);
+    await requireCustomer(request, reply);
     const user = request.user;
     if (!user) return;
     const { id } = request.params as { id: string };

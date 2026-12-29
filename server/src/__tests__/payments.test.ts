@@ -16,7 +16,7 @@ vi.mock("../middleware/auth.js", () => {
   const signIn = async (request: FastifyRequest) => {
     request.user = { id: "u1", email: "customer@example.com", sessionId: "s1", role: "admin" };
   };
-  return { requireAuth: signIn, requireReviewer: signIn, requireAdmin: signIn };
+  return { requireAuth: signIn, requireCustomer: signIn, requireReviewer: signIn, requireAdmin: signIn };
 });
 vi.mock("../utils/ai-analysis.js", () => ({ runPolicyAnalysis: vi.fn() }));
 

@@ -3,6 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { Writable } from "node:stream";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
+import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import { eq } from "drizzle-orm";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
@@ -87,6 +88,7 @@ beforeAll(async () => {
     if (url.startsWith("/api/admin") && method !== "HEAD") adminRoutes.push(`${method} ${url}`);
   });
   await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+  await app.register(multipart);
   await registerRoutes(app);
   app.setNotFoundHandler((_request, reply) => reply.status(404).send());
 });
@@ -533,6 +535,107 @@ describe("deleting a policy", () => {
     expect((await call("DELETE", `/api/policies/${policy.id}`, other)).statusCode).toBe(404);
     expect(send).not.toHaveBeenCalled();
     expect(await isDeleted(policy.id)).toBe(false);
+  });
+});
+
+describe("staff accounts are for work only", () => {
+  const send = vi.spyOn(s3Client, "send");
+  beforeEach(() => void send.mockReset().mockImplementation(async () => ({})));
+
+  function upload(as?: Session) {
+    const boundary = "test-boundary";
+    const part = (headers: string, body: string) => `--${boundary}\r\nContent-Disposition: form-data; ${headers}\r\n\r\n${body}\r\n`;
+    const payload =
+      part('name="coverageStart"', "2026-01-01") +
+      part('name="file"; filename="home.pdf"\r\nContent-Type: application/pdf', "%PDF-1.4") +
+      `--${boundary}--\r\n`;
+    return app.inject({
+      method: "POST",
+      url: "/api/policies/upload",
+      headers: { origin: ORIGIN, "content-type": `multipart/form-data; boundary=${boundary}`, ...(as && { cookie: as.cookie }) },
+      payload,
+    });
+  }
+
+  const reviewRequest = (policyId: string) => ({
+    policyId,
+    intake: { policyType: "homeowners", state: "OH" },
+    contactPhone: "555 010 0100",
+    contactConsent: true,
+  });
+
+  /** A customer's policies: one with an unpaid review, one with a delivered review, so that each could be paid for. */
+  async function ownData(owner: Session) {
+    const policy = async () =>
+      (
+        await db
+          .insert(contracts)
+          .values({
+            userId: owner.id,
+            fileName: "file",
+            originalFileName: "home.pdf",
+            s3Key: `policies/${owner.id}/home.pdf`,
+            s3Bucket: "test-bucket",
+            fileSize: 1,
+            coverageStart: "2026-01-01",
+          })
+          .returning()
+      )[0].id;
+    const review = async (status: "pending" | "completed") =>
+      (await db.insert(humanReviews).values({ userId: owner.id, contractId: await policy(), status }).returning())[0].id;
+    return { bare: await policy(), unpaid: await review("pending"), delivered: await review("completed") };
+  }
+
+  it.each(["reviewer", "admin"] as const)("refuses new uploads, reviews and payments from a %s", async (role) => {
+    const person = await signUp("staff@example.com");
+    const { bare, unpaid, delivered } = await ownData(person);
+    await db.update(user).set({ role }).where(eq(user.id, person.id)); // the same session, so the role is read afresh
+    const before = [await db.select().from(contracts), await db.select().from(humanReviews)];
+
+    for (const res of [
+      await upload(person),
+      await call("POST", "/api/reviews", person, reviewRequest(bare)),
+      await call("POST", `/api/reviews/${unpaid}/checkout`, person),
+      await call("POST", `/api/reviews/${delivered}/call-checkout`, person),
+    ]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("Staff accounts") });
+    }
+    expect([await db.select().from(contracts), await db.select().from(humanReviews)]).toEqual(before);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps a promoted customer's data, and lets them use it again once the role is revoked", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    const person = await signUp("person@example.com");
+    const { delivered } = await ownData(person);
+    await setRole(admin, person.id, "reviewer");
+    expect((await upload(person)).statusCode).toBe(403);
+
+    await setRole(admin, person.id, "customer");
+    expect((await upload(person)).statusCode).toBe(201);
+    expect((await call("GET", "/api/policies", person)).json().total).toBe(4);
+    expect((await call("GET", `/api/reviews/${delivered}`, person)).statusCode).toBe(200);
+  });
+
+  it("still asks signed-out visitors to sign in", async () => {
+    expect((await upload()).statusCode).toBe(401);
+    expect((await call("POST", "/api/reviews", undefined, reviewRequest(NO_ID))).statusCode).toBe(401);
+  });
+
+  it("tells admins which accounts have policies or reviews of their own", async () => {
+    const admin = await signUp("admin@example.com", "admin");
+    await ownData(await signUp("owner@example.com"));
+    const deleted = await signUp("deleted@example.com");
+    await ownData(deleted);
+    await db.delete(humanReviews).where(eq(humanReviews.userId, deleted.id));
+    await db.update(contracts).set({ isDeleted: true }).where(eq(contracts.userId, deleted.id));
+    const { people } = (await call("GET", "/api/admin/people", admin)).json();
+    expect(Object.fromEntries(people.map((p: { email: string; hasOwnData: boolean }) => [p.email, p.hasOwnData]))).toEqual({
+      "admin@example.com": false,
+      "owner@example.com": true,
+      "deleted@example.com": false,
+    });
   });
 });
 

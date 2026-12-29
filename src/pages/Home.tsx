@@ -4,7 +4,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Disclaimer } from "@/components/Disclaimer";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePricing } from "@/hooks/useReviews";
+import { useUser } from "@/hooks/useUser";
 import { formatPrice } from "@/lib/format";
+import { homePath, isStaff } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import {
   UserCheck,
@@ -60,7 +62,11 @@ export function Home() {
   const { data: pricing } = usePricing();
   const reviewPrice = formatPrice(pricing?.reviewPriceCents ?? 25000);
   const callPrice = formatPrice(pricing?.callPriceCents ?? 10000);
-  const ctaTo = isAuthenticated ? "/upload" : "/signup";
+  const { data: user } = useUser();
+  const staff = isStaff(user?.role);
+  const ctaTo = !isAuthenticated ? "/signup" : staff ? homePath(user?.role) : "/upload";
+  // Hidden for the moment it takes to learn a signed-in person's role, so staff don't see the customer button first
+  const ctaHidden = isAuthenticated && !user && "invisible";
 
   return (
     <div>
@@ -84,8 +90,8 @@ export function Home() {
               read yours and tell you what they find.
             </p>
             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-              <Link to={ctaTo} className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto")}>
-                Get My Policy Reviewed — {reviewPrice}
+              <Link to={ctaTo} className={cn(buttonVariants({ size: "lg" }), "w-full sm:w-auto", ctaHidden)}>
+                {staff ? "Go to queue" : `Get My Policy Reviewed — ${reviewPrice}`}
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
               {!isAuthenticated && (
@@ -244,8 +250,8 @@ export function Home() {
                     </li>
                   ))}
                 </ul>
-                <Link to={ctaTo} className={cn(buttonVariants(), "w-full")}>
-                  Get My Policy Reviewed
+                <Link to={ctaTo} className={cn(buttonVariants(), "w-full", ctaHidden)}>
+                  {staff ? "Go to queue" : "Get My Policy Reviewed"}
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Link>
               </CardContent>
@@ -314,8 +320,8 @@ export function Home() {
             <p className="mb-8 text-lg text-primary-foreground/90">
               Upload your policy today and get a personal review from someone who knows where the problems hide.
             </p>
-            <Link to={ctaTo} className={cn(buttonVariants({ size: "lg", variant: "secondary" }))}>
-              Get My Policy Reviewed — {reviewPrice}
+            <Link to={ctaTo} className={cn(buttonVariants({ size: "lg", variant: "secondary" }), ctaHidden)}>
+              {staff ? "Go to queue" : `Get My Policy Reviewed — ${reviewPrice}`}
               <ArrowRight className="ml-2 h-4 w-4" />
             </Link>
           </div>

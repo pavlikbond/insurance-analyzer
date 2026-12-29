@@ -7,6 +7,8 @@ export interface Person {
   name: string;
   email: string;
   emailVerified: boolean;
+  /** Has policies or reviews, which are hidden from them while they're staff. */
+  hasOwnData: boolean;
   role: Role;
   createdAt: string;
 }

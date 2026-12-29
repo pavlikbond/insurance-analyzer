@@ -54,6 +54,8 @@ it was removed on purpose because it broke navigation and sign-in.
 - The role is read from the database on every request, so removing it takes effect immediately.
 - Staff are invited from the People page. There is no admin email list in the settings: sign-up doesn't verify emails, so
   anyone could register a listed address. Only the first admin needs `admin:grant`.
+- Staff accounts are for work only. They're redirected from the customer pages, and customer routes that upload, request
+  or pay use `requireCustomer`. Their own policies and reviews are kept for if the role is removed.
 - Every `/api/admin` route must use `requireReviewer` or `requireAdmin`, and be listed in `access.test.ts`.
 
 **Policy files (S3)**
