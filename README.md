@@ -1,4 +1,4 @@
-# Insurance Analyzer
+# Vetted Coverage
 
 A web application that helps users analyze their insurance contracts using AI. Upload your insurance PDFs, receive AI-powered analysis, and compare contracts year-over-year to identify changes in terms and coverage.
 

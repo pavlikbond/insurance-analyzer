@@ -23,6 +23,9 @@ const EMAIL_COLORS = {
   border: "#e5e7eb", // light gray - borders
 } as const;
 
+// A PNG, because many mail apps don't show SVG. The alt text stands in when images are blocked.
+const EMAIL_LOGO = `<img src="${frontendOrigin}/logo-white.png" alt="Vetted Coverage" width="216" height="30" style="display: block; margin: 0 auto 16px; border: 0; color: ${EMAIL_COLORS.primaryForeground};">`;
+
 /**
  * Generate HTML email template for password reset
  */
@@ -37,6 +40,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
       </head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
+          ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">Reset Your Password</h1>
         </div>
         
@@ -44,7 +48,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
           <p style="font-size: 16px; margin-top: 0; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">Hi ${displayName},</p>
           
           <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
-            We received a request to reset your password for your Insurance Analyzer account. If you didn't make this request, you can safely ignore this email.
+            We received a request to reset your password for your Vetted Coverage account. If you didn't make this request, you can safely ignore this email.
           </p>
           
           <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
@@ -76,7 +80,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
           
           <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; margin-bottom: 0; line-height: 1.6;">
             Best regards,<br>
-            The Insurance Analyzer Team
+            The Vetted Coverage Team
           </p>
         </div>
       </body>
@@ -98,9 +102,9 @@ export async function sendPasswordResetEmail(
     const html = generatePasswordResetEmailHtml(displayName, resetUrl);
 
     const { data, error } = await resend.emails.send({
-      from: "Insurance Analyzer <onboarding@resend.dev>", // TODO: Update with your verified domain
+      from: "Vetted Coverage <onboarding@resend.dev>", // TODO: Update with your verified domain
       to: [userEmail],
-      subject: "Reset Your Password - Insurance Analyzer",
+      subject: "Reset Your Password - Vetted Coverage",
       html,
     });
 
@@ -120,7 +124,7 @@ export async function sendPasswordResetEmail(
 // Human review emails
 // ---------------------------------------------------------------------------
 
-const FROM_ADDRESS = "Insurance Analyzer <onboarding@resend.dev>"; // TODO: Update with your verified domain
+const FROM_ADDRESS = "Vetted Coverage <onboarding@resend.dev>"; // TODO: Update with your verified domain
 
 /** Escape user-supplied text before interpolating into HTML. */
 function escapeHtml(value: string): string {
@@ -149,13 +153,14 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
       </head>
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
+          ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">${escapeHtml(title)}</h1>
         </div>
         <div style="background: ${EMAIL_COLORS.card}; padding: 30px; border-radius: 0 0 8px 8px; border: 1px solid ${EMAIL_COLORS.border}; border-top: none; font-size: 16px; line-height: 1.6;">
           ${bodyHtml}
           ${button}
           <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; margin-bottom: 0;">
-            Best regards,<br>The Insurance Analyzer Team
+            Best regards,<br>The Vetted Coverage Team
           </p>
         </div>
       </body>
@@ -314,11 +319,11 @@ export async function sendInvitationEmail(ctx: {
   const role = ctx.role === "admin" ? "an admin" : "a reviewer";
   const html = renderEmailLayout(
     "You're invited",
-    `<p style="margin-top: 0;">You've been invited to join Insurance Analyzer as ${role}.</p>
+    `<p style="margin-top: 0;">You've been invited to join Vetted Coverage as ${role}.</p>
      <p>Open the link below, then sign up or sign in with this email address (<strong>${escapeHtml(ctx.email)}</strong>).
      The link works once and expires on ${escapeHtml(formatDate(ctx.expiresAt))}.</p>
      <p>If you weren't expecting this, you can ignore this email.</p>`,
     { label: "View invitation", url: ctx.link }
   );
-  return sendEmailSafely(ctx.email, "You're invited to Insurance Analyzer", html, "invitation email");
+  return sendEmailSafely(ctx.email, "You're invited to Vetted Coverage", html, "invitation email");
 }
