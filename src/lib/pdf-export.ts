@@ -1,6 +1,10 @@
 import jsPDF from "jspdf";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { PhrasingContent, Root, RootContent } from "mdast";
+import boldUrl from "@/assets/fonts/pdf-bold.ttf?url";
+import boldItalicUrl from "@/assets/fonts/pdf-bolditalic.ttf?url";
+import italicUrl from "@/assets/fonts/pdf-italic.ttf?url";
+import normalUrl from "@/assets/fonts/pdf-normal.ttf?url";
 
 /** A piece of text with one style */
 interface Run {
@@ -14,11 +18,16 @@ interface Run {
 const PAGE_WIDTH = 210; // A4, mm
 const PAGE_HEIGHT = 297;
 const MARGIN = 20;
-const HEADING_SIZES = [18, 15, 13, 12, 11, 11];
-const BODY_SIZE = 11;
+const HEADING_SIZES = [21, 18, 15.5, 14, 13, 13];
+const BODY_SIZE = 13; // Cormorant's letters are small for their size
+const BRAND_FONT = "CormorantGaramond";
+const FONT_URLS = { normal: normalUrl, bold: boldUrl, italic: italicUrl, bolditalic: boldItalicUrl };
+
+/** Font style name to the font file, base64 encoded */
+type PdfFonts = Partial<Record<keyof typeof FONT_URLS, string>>;
 const GAP = 3;
 
-/** The standard PDF fonts only cover Latin-1; swap common characters outside it for lookalikes. */
+/** Text is limited to Latin-1, which the standard fallback fonts cover; swap common characters outside it for lookalikes. */
 function cleanTextForPDF(text: string): string {
   return text
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
@@ -67,8 +76,13 @@ function toRuns(nodes: PhrasingContent[], style: Omit<Run, "text"> = {}): Run[] 
  * Lay out a markdown review as a text PDF. It reads markdown with the same parser as the web page
  * (react-markdown), so both show the same formatting.
  */
-export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement): jsPDF {
+export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement, fonts?: PdfFonts): jsPDF {
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  for (const [style, data] of Object.entries(fonts ?? {})) {
+    pdf.addFileToVFS(`${style}.ttf`, data);
+    pdf.addFont(`${style}.ttf`, BRAND_FONT, style);
+  }
+  const textFont = fonts ? BRAND_FONT : "helvetica";
   let y = MARGIN;
 
   // Logo at the top of the first page
@@ -81,10 +95,10 @@ export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement): jsP
 
   const setStyle = (run: Omit<Run, "text">, size: number) => {
     const style = run.bold && run.italic ? "bolditalic" : run.bold ? "bold" : run.italic ? "italic" : "normal";
-    pdf.setFont(run.mono ? "courier" : "helvetica", style);
+    pdf.setFont(run.mono ? "courier" : textFont, style);
     pdf.setFontSize(size);
-    if (run.href) pdf.setTextColor(29, 78, 216);
-    else pdf.setTextColor(26, 26, 26);
+    if (run.href) pdf.setTextColor(179, 25, 31);
+    else pdf.setTextColor(36, 23, 24);
   };
 
   const lineHeightFor = (size: number) => size * 0.5;
@@ -120,7 +134,7 @@ export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement): jsP
         setStyle(piece, size);
         pdf.text(piece.text, cursor, y);
         if (piece.href) {
-          pdf.setDrawColor(29, 78, 216);
+          pdf.setDrawColor(179, 25, 31);
           pdf.setLineWidth(0.2);
           pdf.line(cursor, y + 0.8, cursor + piece.width, y + 0.8);
           pdf.link(cursor, y - lineHeight * 0.75, piece.width, lineHeight, { url: piece.href });
@@ -250,6 +264,28 @@ export function buildMarkdownPdf(markdown: string, logo?: HTMLImageElement): jsP
   return pdf;
 }
 
+async function toBase64(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${response.status} loading ${url}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+async function loadFonts(): Promise<PdfFonts | undefined> {
+  try {
+    const entries = await Promise.all(
+      Object.entries(FONT_URLS).map(async ([style, url]) => [style, await toBase64(url)] as const)
+    );
+    return Object.fromEntries(entries);
+  } catch (error) {
+    // The review still downloads, in a standard font
+    console.warn("Could not add the brand font to the PDF", error);
+    return undefined;
+  }
+}
+
 /**
  * Export markdown content as a text-based PDF
  * @param markdownContent - The markdown content to export
@@ -265,5 +301,5 @@ export async function exportMarkdownToPDF(markdownContent: string, filename: str
     console.warn("Could not add the logo to the PDF", error);
     logo = undefined;
   }
-  buildMarkdownPdf(markdownContent, logo).save(filename);
+  buildMarkdownPdf(markdownContent, logo, await loadFonts()).save(filename);
 }

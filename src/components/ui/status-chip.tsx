@@ -23,13 +23,13 @@ const VARIANTS: Record<ReviewStatus, BadgeProps["variant"]> = {
   queued: "secondary",
   in_progress: "secondary",
   completed: "default",
-  cancelled: "destructive",
+  cancelled: "outline",
 };
 
 /** Standardized chip for a human review's status. */
 export function StatusChip({ status, className, ...props }: StatusChipProps) {
   return (
-    <Badge variant={VARIANTS[status] ?? "outline"} className={cn(className)} {...props}>
+    <Badge variant={VARIANTS[status] ?? "outline"} className={cn(status === "cancelled" && "text-muted-foreground", className)} {...props}>
       {LABELS[status] ?? status}
     </Badge>
   );
