@@ -325,7 +325,7 @@ export function Home() {
       <footer className="border-t py-8">
         <div className="container mx-auto max-w-3xl px-4 text-center">
           <Disclaimer />
-          <p className="mt-4 text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Insurance Analyzer</p>
+          <p className="mt-4 text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Vetted Coverage</p>
         </div>
       </footer>
     </div>

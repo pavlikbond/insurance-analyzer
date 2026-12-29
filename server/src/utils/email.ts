@@ -44,7 +44,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
           <p style="font-size: 16px; margin-top: 0; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">Hi ${displayName},</p>
           
           <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
-            We received a request to reset your password for your Insurance Analyzer account. If you didn't make this request, you can safely ignore this email.
+            We received a request to reset your password for your Vetted Coverage account. If you didn't make this request, you can safely ignore this email.
           </p>
           
           <p style="font-size: 16px; color: ${EMAIL_COLORS.foreground}; line-height: 1.6;">
@@ -76,7 +76,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
           
           <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 20px; margin-bottom: 0; line-height: 1.6;">
             Best regards,<br>
-            The Insurance Analyzer Team
+            The Vetted Coverage Team
           </p>
         </div>
       </body>
@@ -98,9 +98,9 @@ export async function sendPasswordResetEmail(
     const html = generatePasswordResetEmailHtml(displayName, resetUrl);
 
     const { data, error } = await resend.emails.send({
-      from: "Insurance Analyzer <onboarding@resend.dev>", // TODO: Update with your verified domain
+      from: "Vetted Coverage <onboarding@resend.dev>", // TODO: Update with your verified domain
       to: [userEmail],
-      subject: "Reset Your Password - Insurance Analyzer",
+      subject: "Reset Your Password - Vetted Coverage",
       html,
     });
 
@@ -120,7 +120,7 @@ export async function sendPasswordResetEmail(
 // Human review emails
 // ---------------------------------------------------------------------------
 
-const FROM_ADDRESS = "Insurance Analyzer <onboarding@resend.dev>"; // TODO: Update with your verified domain
+const FROM_ADDRESS = "Vetted Coverage <onboarding@resend.dev>"; // TODO: Update with your verified domain
 
 /** Escape user-supplied text before interpolating into HTML. */
 function escapeHtml(value: string): string {
@@ -155,7 +155,7 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
           ${bodyHtml}
           ${button}
           <p style="font-size: 14px; color: ${EMAIL_COLORS.mutedForeground}; margin-top: 30px; margin-bottom: 0;">
-            Best regards,<br>The Insurance Analyzer Team
+            Best regards,<br>The Vetted Coverage Team
           </p>
         </div>
       </body>
@@ -314,11 +314,11 @@ export async function sendInvitationEmail(ctx: {
   const role = ctx.role === "admin" ? "an admin" : "a reviewer";
   const html = renderEmailLayout(
     "You're invited",
-    `<p style="margin-top: 0;">You've been invited to join Insurance Analyzer as ${role}.</p>
+    `<p style="margin-top: 0;">You've been invited to join Vetted Coverage as ${role}.</p>
      <p>Open the link below, then sign up or sign in with this email address (<strong>${escapeHtml(ctx.email)}</strong>).
      The link works once and expires on ${escapeHtml(formatDate(ctx.expiresAt))}.</p>
      <p>If you weren't expecting this, you can ignore this email.</p>`,
     { label: "View invitation", url: ctx.link }
   );
-  return sendEmailSafely(ctx.email, "You're invited to Insurance Analyzer", html, "invitation email");
+  return sendEmailSafely(ctx.email, "You're invited to Vetted Coverage", html, "invitation email");
 }

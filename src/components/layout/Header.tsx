@@ -69,7 +69,7 @@ export function Header() {
         <div className="flex h-16 items-center justify-between">
           <Link to={isAuthenticated ? "/dashboard" : "/"} onClick={closeMobileMenu} className="flex items-center gap-2">
             <FileText className="h-6 w-6" />
-            <span className="text-xl font-bold">Insurance Analyzer</span>
+            <span className="text-xl font-bold">Vetted Coverage</span>
           </Link>
 
           {isLoading ? null : isAuthenticated ? (

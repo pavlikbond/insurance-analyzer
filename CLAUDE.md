@@ -1,4 +1,4 @@
-# Insurance Analyzer
+# Vetted Coverage
 
 Customers upload an insurance policy (PDF), pay $250 for a written review by a real person, and can add a 30-minute call
 for $100. AI only writes an optional draft that reviewers see and customers never do.
