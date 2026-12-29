@@ -227,7 +227,7 @@ comparisons (1) ────< (many) human_reviews
 ## Migration Strategy
 
 - Use Drizzle Kit for migrations
-- Migrations stored in `server/db/migrations/`
+- Migrations stored in `server/src/db/migrations/`
 - Version control all migrations
 - Test migrations on staging before production
 

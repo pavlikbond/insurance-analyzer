@@ -17,6 +17,8 @@ services:
     plan: starter
     # --include=dev: the build needs typescript, vite and esbuild
     buildCommand: npm ci --include=dev && npm run build && cd server && npm ci --include=dev && npm run build
+    # Applies new database migrations before each version goes live. If one fails, the old version stays up.
+    preDeployCommand: cd server && npm run db:migrate
     startCommand: cd server && node dist/index.js
     healthCheckPath: /health
     envVars:

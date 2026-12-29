@@ -18,11 +18,7 @@ used (checkout is Stripe-hosted); the `@stripe/stripe-js` dependency can be remo
 
 ## 2. Database
 
-`src/db/migrations/0000` is out of date relative to `schema.ts` (it still describes the old `contracts` table), so a clean
-incremental migration can't be generated. Apply the change one of two ways:
-
-- Run the files in `server/src/db/manual/` against your database, in order (idempotent, additive only), or
-- From `server/`, run `npm run db:push` and review the diff drizzle shows before accepting it.
+From `server/`, run `npm run db:migrate`. For schema changes, see section 2 of `docs/DEPLOY.md`.
 
 ### Roles
 

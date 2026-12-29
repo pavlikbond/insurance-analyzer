@@ -215,14 +215,14 @@ All user-supplied text must be HTML-escaped.
 
 ## T13 — Bug: "Continue to payment" returns 500
 
-**Status: PARTIAL (development database fixed on 2026-12-27; step 2 open)**
+**Status: DONE (the hand-run SQL files were removed; they are in git history)**
 
 **Why:** the database never received the T1 changes, so queries failed with `column "intake_answers" does not exist`.
 Nothing warned us, because migration 0000 is out of date and the T1 SQL has to be run by hand.
 
 **Steps**
 1. DONE: run `server/src/db/manual/0001_human_review_pivot.sql` against the development database.
-2. Replace the stale migrations with a fresh baseline that matches `schema.ts`, so `npm run db:migrate` builds a new
+2. DONE: replace the stale migrations with a fresh baseline that matches `schema.ts`, so `npm run db:migrate` builds a new
    database and applies later changes. Mark the baseline as already applied on the existing database.
 
 **Acceptance:** submitting a policy opens the Stripe page; `db:migrate` on an empty database gives the same schema as
