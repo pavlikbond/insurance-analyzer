@@ -102,7 +102,7 @@ export async function sendPasswordResetEmail(
     const html = generatePasswordResetEmailHtml(displayName, resetUrl);
 
     const { data, error } = await resend.emails.send({
-      from: "Vetted Coverage <onboarding@resend.dev>", // TODO: Update with your verified domain
+      from: appConfig.resend.from,
       to: [userEmail],
       subject: "Reset Your Password - Vetted Coverage",
       html,
@@ -123,8 +123,6 @@ export async function sendPasswordResetEmail(
 // ---------------------------------------------------------------------------
 // Human review emails
 // ---------------------------------------------------------------------------
-
-const FROM_ADDRESS = "Vetted Coverage <onboarding@resend.dev>"; // TODO: Update with your verified domain
 
 /** Escape user-supplied text before interpolating into HTML. */
 function escapeHtml(value: string): string {
@@ -174,7 +172,7 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
  */
 async function sendEmailSafely(to: string, subject: string, html: string, label: string): Promise<boolean> {
   try {
-    const { data, error } = await resend.emails.send({ from: FROM_ADDRESS, to: [to], subject, html });
+    const { data, error } = await resend.emails.send({ from: appConfig.resend.from, to: [to], subject, html });
     if (error) {
       console.error(`[Email] Failed to send ${label}`, error);
       return false;

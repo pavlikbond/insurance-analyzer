@@ -12,6 +12,7 @@ See `server/.env.example`. New or changed variables:
 | `REVIEW_TURNAROUND_DAYS` | Default 5. Business days until each review is due (skips weekends and US federal holidays) |
 | `CALL_BOOKING_URL` | Optional Calendly (or similar) link shown/emailed after the call add-on is bought |
 | `FRONTEND_ORIGIN` | Used in Stripe redirect URLs and email links |
+| `EMAIL_FROM` | Optional sender. Default `Vetted Coverage <onboarding@resend.dev>`; set only once the domain is verified in Resend |
 
 No Stripe products need to be created: prices are sent inline with each Checkout Session. `VITE_STRIPE_PUBLISHABLE_KEY` is no longer
 used (checkout is Stripe-hosted); the `@stripe/stripe-js` dependency can be removed with `npm uninstall @stripe/stripe-js`.
@@ -57,7 +58,10 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 ## 5. Known limits / follow-ups
 
 - Compliance wording is a placeholder (`src/components/Disclaimer.tsx`, marked `TODO(owner)`).
-- Emails are sent from `onboarding@resend.dev` until a verified Resend domain is configured (`FROM_ADDRESS` in `server/src/utils/email.ts`).
+- Emails are sent from `onboarding@resend.dev`, which only reaches the Resend account owner, until `EMAIL_FROM` is set.
+- To put the live site on `vettedcoverage.com`, follow [Connect the domain](DEPLOY.md#connect-the-domain) (DNS and HTTPS
+  first, then Google, `FRONTEND_ORIGIN` and `BETTER_AUTH_URL`, and Stripe), then
+  [Send email from the domain](DEPLOY.md#send-email-from-the-domain) (verify in Resend, then set `EMAIL_FROM`).
 - A policy uploaded but never paid for stays in the vault. There is no "attach review to existing policy" flow yet; the customer
   restarts from **Request a review**.
 - Refunds/cancellations are handled in the Stripe dashboard; the app does not yet react to `charge.refunded` or set `cancelled`.

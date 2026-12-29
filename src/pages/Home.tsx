@@ -64,6 +64,8 @@ export function Home() {
 
   return (
     <div>
+      {/* Here, not in index.html, so other routes don't claim to be copies of this page. React moves it into <head>. */}
+      <link rel="canonical" href="https://vettedcoverage.com/" />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: FAQ_JSON_LD }} />
 
       {/* Hero Section */}
