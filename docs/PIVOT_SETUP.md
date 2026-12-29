@@ -62,4 +62,4 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
   restarts from **Request a review**.
 - Refunds/cancellations are handled in the Stripe dashboard; the app does not yet react to `charge.refunded` or set `cancelled`.
 - Two paid sessions for the same review (double payment) are both recorded in `payments`, but only the first moves the review forward.
-- The legacy `/api/analyses` routes remain on the server (unused by the UI); `/api/policies` still exposes the old status values.
+- `/api/policies` still exposes the old status values.

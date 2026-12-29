@@ -4,7 +4,7 @@ import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { eq, and, sql, desc } from "drizzle-orm";
 import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
-import { contracts, analyses, humanReviews, type Contract } from "../db/schema.js";
+import { contracts, humanReviews, type Contract } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
@@ -399,64 +399,6 @@ async function getPolicy(request: FastifyRequest, reply: FastifyReply) {
 }
 
 /**
- * GET /api/policies/:id/analysis
- * Get the analysis for a specific policy
- */
-async function getPolicyAnalysis(request: FastifyRequest, reply: FastifyReply) {
-  try {
-    // Require authentication
-    await requireAuth(request, reply);
-    const user = request.user;
-    if (!user) {
-      request.log.warn("Authentication failed or user not found");
-      return;
-    }
-
-    const { id } = request.params as { id: string };
-
-    if (!id) {
-      return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "Policy ID is required");
-    }
-
-    // Verify the policy belongs to the user
-    const [contract] = await db
-      .select()
-      .from(contracts)
-      .where(and(eq(contracts.id, id), eq(contracts.userId, user.id), eq(contracts.isDeleted, false)))
-      .limit(1);
-
-    if (!contract) {
-      return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Policy not found");
-    }
-
-    // Get analysis for this contract
-    const [analysis] = await db.select().from(analyses).where(eq(analyses.contractId, id)).limit(1);
-
-    if (!analysis) {
-      return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Analysis not found for this policy");
-    }
-
-    // Format response to match Analysis type
-    return reply.status(200).send({
-      id: analysis.id,
-      policyId: analysis.contractId,
-      aiModel: analysis.aiModel,
-      analysisResult: analysis.analysisResult,
-      createdAt: analysis.createdAt.toISOString(),
-      // Legacy fields for backwards compatibility - these will be empty but won't break the frontend
-      summary: "", // Empty for backwards compatibility
-      keyTerms: {},
-      exclusions: [],
-      premiums: {},
-      coverageDetails: {},
-    });
-  } catch (error) {
-    request.log.error(error, "Error fetching policy analysis");
-    return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to fetch policy analysis");
-  }
-}
-
-/**
  * DELETE /api/policies/:id
  * Permanently deletes the PDF and hides the policy. The row stays, because delivered reviews and payments refer to it.
  * Refused while a paid review still needs the file. An unpaid review is cancelled.
@@ -535,7 +477,6 @@ async function deletePolicy(request: FastifyRequest, reply: FastifyReply) {
  */
 export async function policiesRoutes(fastify: FastifyInstance) {
   fastify.get("/api/policies", getPolicies);
-  fastify.get("/api/policies/:id/analysis", getPolicyAnalysis); // Must be before /api/policies/:id
   fastify.get("/api/policies/:id", getPolicy);
   fastify.post("/api/policies/upload", uploadPolicy);
   fastify.delete("/api/policies/:id", deletePolicy);
