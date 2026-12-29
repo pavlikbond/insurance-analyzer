@@ -16,12 +16,21 @@ The server refuses to start in production without `STRIPE_WEBHOOK_SECRET`, `FRON
 `BETTER_AUTH_URL`, so set those three before the first successful boot.
 
 ## 2. Database
-Render Postgres > Connections: copy the **External** database URL, then from `server/` on your machine:
+Render runs `npm run db:migrate` before each new version goes live, so a new database gets its tables on the first
+deploy. If a migration fails, the deploy stops and the old version stays up.
 
-    DATABASE_URL="<external url>?sslmode=require" npm run db:push
+To change the database:
 
-`db:push` builds the tables straight from `schema.ts` (the saved migration `0000` is stale, so don't use `db:migrate`).
-This is a one-off for a fresh database. Do not point it at a database with real data without reading the diff it prints.
+1. Edit `server/src/db/schema.ts` (or `auth-schema.ts`).
+2. From `server/`: `npm run db:generate -- --name what-changed`, and read the SQL it writes to `src/db/migrations/`.
+3. `npm run db:migrate` updates the database in `server/.env`. Test the app and run `npm test`.
+4. Commit the schema and the migration together, and merge.
+
+The old version keeps running while a migration is applied, so only add things in the same release as the code that needs
+them. Remove or rename columns in a later release, once no running code uses them.
+
+Don't use `db:push` on a shared or live database: it skips the migration history. Never edit a migration that has
+already been applied; add another one.
 
 ### First admin
 Sign up in the deployed app with your own email, then in Render > `insurance-app` > Shell:
