@@ -46,7 +46,7 @@ works for an existing account. Sign-up doesn't verify emails, so make sure the a
 ## 3. S3
 In AWS CloudShell (or anywhere the AWS CLI is logged in with rights to create buckets and users):
 
-    bash setup-s3.sh <bucket-name> us-east-1
+    bash setup-s3.sh <bucket-name> us-east-2
 
 It creates a private, encrypted bucket and an IAM user limited to that bucket, then prints the four S3 env vars to
 paste into Render. The access key is shown once.

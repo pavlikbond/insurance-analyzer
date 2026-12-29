@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Creates a private S3 bucket and an IAM user that can only read, add and delete files in that bucket.
 # Usage: scripts/setup-s3.sh <bucket-name> [region]
-#   e.g. scripts/setup-s3.sh insurance-analyzer-prod-uploads us-east-1
+#   e.g. scripts/setup-s3.sh insurance-analyzer-prod-uploads us-east-2
 # Prints the access key at the end: put it in Render env vars, it is not shown again.
 # Needs the AWS CLI logged in with rights to create buckets and IAM users.
 set -euo pipefail
 
 BUCKET="${1:?bucket name required}"
-REGION="${2:-us-east-1}"
+REGION="${2:-us-east-2}"
 IAM_USER="${BUCKET}-app"
 
 echo "Creating bucket $BUCKET in $REGION"
