@@ -25,7 +25,9 @@ INSERT INTO "cases" ("id", "user_id", "intake_answers", "contact_phone", "contac
 SELECT "id", "user_id", "intake_answers", "contact_phone", "contact_consent", "created_at", "updated_at"
 FROM "human_reviews" WHERE "contract_id" IS NULL;--> statement-breakpoint
 ALTER TABLE "policies" RENAME TO "documents";--> statement-breakpoint
-ALTER INDEX "policies_pkey" RENAME TO "documents_pkey";--> statement-breakpoint
+-- Databases from before the baseline still use the name from when the table was called contracts.
+ALTER INDEX IF EXISTS "policies_pkey" RENAME TO "documents_pkey";--> statement-breakpoint
+ALTER INDEX IF EXISTS "contracts_pkey" RENAME TO "documents_pkey";--> statement-breakpoint
 ALTER TABLE "documents" ADD COLUMN "case_id" uuid;--> statement-breakpoint
 UPDATE "documents" SET "case_id" = "id";--> statement-breakpoint
 ALTER TABLE "documents" ALTER COLUMN "case_id" SET NOT NULL;--> statement-breakpoint

@@ -88,6 +88,11 @@ describe("moving policies and reviews into cases", () => {
     return async (sql: string) => (await client.query(sql)).rows;
   }
 
+  it("works on a database whose primary key still has the name from before the baseline", async () => {
+    const query = await migrateFrom(`alter index policies_pkey rename to contracts_pkey;`);
+    expect(await query("select indexname from pg_indexes where tablename = 'documents'")).toEqual([{ indexname: "documents_pkey" }]);
+  });
+
   it("keeps documents, answers, reviews, calls and payments together", async () => {
     const query = await migrateFrom(`
       insert into human_reviews (id, user_id, contract_id, status, intake_answers, contact_phone, contact_consent, call_checkout_session_id, call_paid_at) values
