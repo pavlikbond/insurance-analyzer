@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 vi.mock("../db/index.js", () => import("./test-db.js"));
-type Email = { to: string[]; subject: string; html: string };
+type Email = { to: string[]; subject: string; html: string; replyTo?: string };
 const sendEmail = vi.hoisted(() => vi.fn());
 vi.mock("resend", () => ({
   Resend: class {
@@ -18,7 +18,7 @@ vi.mock("resend", () => ({
 }));
 
 import { db } from "../db/index.js";
-import { account, roleChanges, session, staffInvitations, user, type Role } from "../db/auth-schema.js";
+import { account, accountEmailSends, roleChanges, session, staffInvitations, user, verification, type Role } from "../db/auth-schema.js";
 import { contracts, humanReviews } from "../db/schema.js";
 import { registerRoutes } from "../routes/index.js";
 import { auth } from "../utils/auth.js";
@@ -114,6 +114,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   logs = "";
   sendEmail.mockReset().mockResolvedValue({ data: { id: "email" }, error: null });
+  await db.delete(accountEmailSends);
   await db.delete(staffInvitations);
   await db.delete(roleChanges);
   await db.delete(user);
@@ -454,9 +455,24 @@ describe("confirming an email address", () => {
   const lastEmail = () => sendEmail.mock.calls.at(-1)![0] as Email;
   /** The path of the confirmation link in the last email. */
   const linkPath = () => {
-    const href = /href="([^"]*verify-email[^"]*)"/.exec(lastEmail().html)![1].replace(/&amp;/g, "&");
-    const url = new URL(href);
-    return url.pathname + url.search;
+    const href = /href="([^"]*\/api\/confirm\/[^"]*)"/.exec(lastEmail().html)![1];
+    return new URL(href).pathname;
+  };
+  /** Opens the short link, then better-auth's URL that it leads to. */
+  const open = async (link: string) => {
+    const short = await call("GET", link);
+    expect(short.statusCode).toBe(302);
+    const { pathname, search } = new URL(short.headers.location as string);
+    expect(pathname).toBe("/api/auth/verify-email");
+    return call("GET", pathname + search);
+  };
+  const later = async (hours: number, check: () => Promise<void>) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + hours * 60 * 60 * 1000 });
+    try {
+      await check();
+    } finally {
+      vi.useRealTimers();
+    }
   };
   const verified = async () => (await db.select().from(user).where(eq(user.email, EMAIL)))[0].emailVerified;
 
@@ -468,7 +484,7 @@ describe("confirming an email address", () => {
     expect(refused.json().code).toBe("EMAIL_NOT_VERIFIED");
     expect(await db.select().from(session)).toEqual([]);
 
-    const opened = await call("GET", linkPath() as string);
+    const opened = await open(linkPath());
     expect(opened.statusCode).toBe(302);
     expect(opened.headers.location).toBe(CONFIRMED_URL);
     expect(opened.cookies).toEqual([]); // the password is still needed
@@ -486,35 +502,73 @@ describe("confirming an email address", () => {
     await register(EMAIL);
     await signUp("done@example.com");
     sendEmail.mockClear();
+    await db.delete(accountEmailSends); // as if a minute had passed
     for (const email of [EMAIL, "done@example.com", "unknown@example.com"]) {
       expect((await resend(email)).json()).toEqual({ status: true });
     }
     expect(sentTo()).toEqual([[EMAIL]]);
-    await call("GET", linkPath());
+    await open(linkPath());
     expect(await verified()).toBe(true);
   });
 
   it("refuses expired and altered links, and says so on the sign-in page", async () => {
     await register(EMAIL);
     const link = linkPath();
-    const altered = await call("GET", link.replace("token=", "token=x"));
-    expect(altered.headers.location).toBe(`${CONFIRMED_URL}&error=INVALID_TOKEN`);
-
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 60 * 60 * 1000 });
-    try {
-      expect((await call("GET", link)).headers.location).toBe(`${CONFIRMED_URL}&error=TOKEN_EXPIRED`);
-    } finally {
-      vi.useRealTimers();
+    const invalid = `${CONFIRMED_URL}&error=INVALID_TOKEN`;
+    for (const altered of [`${link}x`, link.slice(0, -1), "/api/confirm/https%3A%2F%2Fevil.example"]) {
+      const res = await call("GET", `${altered}?callbackURL=https://evil.example`);
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBe(invalid);
     }
+    await later(25, async () => {
+      expect((await open(link)).headers.location).toBe(`${CONFIRMED_URL}&error=TOKEN_EXPIRED`);
+    });
+    // By then the short link itself is gone
+    await later(8 * 24, async () => {
+      expect((await call("GET", link)).headers.location).toBe(invalid);
+    });
     expect(await verified()).toBe(false);
   });
 
   it("never logs the link's token", async () => {
     await register(EMAIL);
     const link = linkPath();
-    await call("GET", link);
+    const { location } = (await call("GET", link)).headers;
+    await open(link);
+    expect(logs).toContain("/api/confirm/[redacted]");
     expect(logs).toContain("/api/auth/verify-email?token=[redacted]");
-    expect(logs).not.toContain(new URL(link, ORIGIN).searchParams.get("token"));
+    expect(logs).not.toContain(link.split("/confirm/")[1]);
+    expect(logs).not.toContain(new URL(location as string).searchParams.get("token"));
+  });
+
+  it("returns to the page the visitor came from, without storing an invitation in it readably", async () => {
+    const callbackURL = `${ORIGIN}/signin?next=%2Finvite%2Fsecret-token&confirmed=1`;
+    await call("POST", "/api/auth/sign-up/email", undefined, { email: EMAIL, password: PASSWORD, name: "", callbackURL });
+    const stored = JSON.stringify(await db.select().from(verification));
+    expect(stored).not.toContain("secret-token");
+    expect(stored).not.toContain(linkPath().split("/confirm/")[1]);
+    expect((await open(linkPath())).headers.location).toBe(callbackURL);
+  });
+
+  it("never sends a link that leads to another site", async () => {
+    await register(EMAIL);
+    await db.delete(accountEmailSends);
+    sendEmail.mockClear();
+    const context = await auth.$context;
+    context.skipOriginCheck = false; // better-auth turns this check off in tests
+    try {
+      const res = await call("POST", "/api/auth/send-verification-email", undefined, { email: EMAIL, callbackURL: "https://evil.example" });
+      expect(res.statusCode).toBe(403);
+    } finally {
+      context.skipOriginCheck = true;
+    }
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("has a short link and replies that reach support", async () => {
+    await register(EMAIL);
+    expect(linkPath()).toMatch(/^\/api\/confirm\/[\w-]{22}$/);
+    expect(lastEmail()).toMatchObject({ replyTo: "support@vettedcoverage.com" });
   });
 
   it("answers a sign-up for an existing account like any other, and tells only its mailbox", async () => {

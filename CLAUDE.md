@@ -83,12 +83,17 @@ it was removed on purpose because it broke navigation and sign-in.
 - Password accounts must confirm their email before signing in. Google accounts don't need to.
 - Opening the confirmation link doesn't sign in: the password is still asked for, so nobody ends up using an account that
   someone else registered with their address.
+- The confirmation email has a short link, `/api/confirm/<id>`. It redirects to better-auth's own URL, which the
+  `verification` table stores encrypted with the id (`confirmation-link.ts`).
+- Emails that sign-up triggers are plain on purpose, because Gmail put the designed ones in spam.
 - Resetting a password confirms the email and signs out every device.
 - Google can't be linked to an unverified password account.
 
 **Due dates** count business days, skipping weekends and US federal holidays (`business-days.ts`).
 
 **Rate limits** use `clientIp`. On Render it reads `CF-Connecting-IP`, because clients can fake `X-Forwarded-For`.
+Confirmation, "you already have an account" and password reset emails are also limited per recipient: 1 a minute and 10 in
+24 hours of each kind (`email-limits.ts`). A skipped email gets the usual response. Send new account emails through it.
 
 **Naming:** the `contracts` table object in the code is the `policies` table in the database.
 
