@@ -4,8 +4,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { signIn, authClient } from "@/lib/auth-client";
+import { CheckEmail } from "@/components/CheckEmail";
 import { LegalConsent } from "@/components/LegalConsent";
 import { useReturnPath } from "@/hooks/useReturnPath";
+import { emailConfirmedUrl } from "@/lib/email-confirmation";
 import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +30,7 @@ export function SignIn() {
   const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -41,10 +44,22 @@ export function SignIn() {
     }
   }, [searchParams, navigate, returnPath]);
 
+  // The link in the confirmation email leads here, with an error if it didn't work
+  useEffect(() => {
+    if (!searchParams.get("confirmed")) return;
+    if (searchParams.get("error")) {
+      setError("This confirmation link has expired or isn't valid. Sign in with your password to get a new one.");
+    } else {
+      setSuccess("Your email is confirmed. Sign in with your password to continue.");
+    }
+    // Clear the query parameters
+    navigate(withReturnPath("/signin", returnPath), { replace: true });
+  }, [searchParams, navigate, returnPath]);
+
   // Google sign-in comes back here when it fails. An existing account is only linked once its email is verified.
   useEffect(() => {
     const googleError = searchParams.get("error");
-    if (!googleError) return;
+    if (!googleError || searchParams.get("confirmed")) return;
     setError(
       /account.not.linked/.test(googleError)
         ? "An account with this email already exists. Sign in with its password. If you don't know it, use “Forgot password?” to set your own."
@@ -78,11 +93,24 @@ export function SignIn() {
           setIsLoading(false);
         },
         onError: (ctx) => {
+          if (ctx.error.code === "EMAIL_NOT_VERIFIED") return; // handled below
           setError(ctx.error.message || "Failed to sign in");
           setIsLoading(false);
         },
       }
     );
+
+    // The password is right, but the email isn't confirmed: send a new link and say so
+    if (signInError?.code === "EMAIL_NOT_VERIFIED") {
+      const { error: sendError } = await authClient.sendVerificationEmail({
+        email: data.email,
+        callbackURL: emailConfirmedUrl(returnPath),
+      });
+      setIsLoading(false);
+      if (sendError) setError("Your email isn't confirmed yet, and we couldn't send a new link. Please try again in a minute.");
+      else setUnconfirmedEmail(data.email);
+      return;
+    }
 
     // Handle error if callbacks didn't
     if (signInError && !error) {
@@ -118,6 +146,10 @@ export function SignIn() {
       setIsGoogleLoading(false);
     }
   };
+
+  if (unconfirmedEmail) {
+    return <CheckEmail email={unconfirmedEmail} returnPath={returnPath} onBack={() => setUnconfirmedEmail(null)} />;
+  }
 
   return (
     <div className="flex items-center justify-center px-6 py-8" style={{ minHeight: "calc(100vh - 4rem)" }}>

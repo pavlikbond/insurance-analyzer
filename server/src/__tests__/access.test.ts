@@ -30,6 +30,7 @@ import { changeRole, grantAdmin } from "../utils/roles.js";
 
 const PASSWORD = "correct horse";
 const ORIGIN = "http://localhost:5173";
+const CONFIRMED_URL = `${ORIGIN}/signin?confirmed=1`;
 const NO_ID = "00000000-0000-4000-8000-000000000000";
 
 let app: FastifyInstance;
@@ -53,15 +54,32 @@ function call(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, as?: { c
 const cookieOf = (res: { cookies: { name: string; value: string }[] }) =>
   res.cookies.map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; ");
 
-async function signUp(email: string, role: Role = "customer", password = PASSWORD): Promise<Session> {
-  const res = await call("POST", "/api/auth/sign-up/email", undefined, { email, password, name: email.split("@")[0] });
+const signIn = (email: string, password = PASSWORD) => call("POST", "/api/auth/sign-in/email", undefined, { email, password });
+
+/** Signs up without confirming the email, which gives no session. */
+async function register(email: string, password = PASSWORD): Promise<string> {
+  const res = await call("POST", "/api/auth/sign-up/email", undefined, {
+    email,
+    password,
+    name: email.split("@")[0],
+    callbackURL: CONFIRMED_URL,
+  });
   expect(res.statusCode).toBe(200);
-  const id = res.json().user.id as string;
-  if (role !== "customer") await db.update(user).set({ role }).where(eq(user.id, id));
+  expect(res.cookies).toEqual([]);
+  return res.json().user.id;
+}
+
+/** A signed-in account with a confirmed email. Leaves no trace of the confirmation email. */
+async function signUp(email: string, role: Role = "customer", password = PASSWORD): Promise<Session> {
+  const sent = sendEmail.mock.calls.length;
+  const id = await register(email, password);
+  sendEmail.mock.calls.splice(sent);
+  await db.update(user).set({ role, emailVerified: true }).where(eq(user.id, id));
+  const res = await signIn(email, password);
+  expect(res.statusCode).toBe(200);
   return { cookie: cookieOf(res), id, email };
 }
 
-const signIn = (email: string, password = PASSWORD) => call("POST", "/api/auth/sign-in/email", undefined, { email, password });
 const roleOf = async (id: string) => (await db.select().from(user).where(eq(user.id, id)))[0].role;
 const setRole = (as: Session, id: string, role: string) => call("PATCH", `/api/admin/people/${id}/role`, as, { role });
 const sentTo = () => sendEmail.mock.calls.map(([email]) => (email as Email).to);
@@ -160,7 +178,8 @@ describe("roles", () => {
     });
     const id = res.json().user.id;
     expect(await roleOf(id)).toBe("customer");
-    await call("POST", "/api/auth/update-user", { cookie: cookieOf(res) }, { name: "Renamed", role: "admin" });
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, id));
+    await call("POST", "/api/auth/update-user", { cookie: cookieOf(await signIn("sneaky@example.com")) }, { name: "Renamed", role: "admin" });
     const [row] = await db.select().from(user).where(eq(user.id, id));
     expect(row).toMatchObject({ name: "Renamed", role: "customer" });
   });
@@ -228,7 +247,7 @@ describe("roles", () => {
 
   it("searches accounts by name or email, without treating % or _ as wildcards", async () => {
     const admin = await signUp("admin@example.com", "admin");
-    await signUp("jane_doe@example.com");
+    await register("jane_doe@example.com");
     await signUp("janexdoe@example.com");
     const search = async (q: string) =>
       (await call("GET", `/api/admin/people?search=${encodeURIComponent(q)}`, admin)).json();
@@ -353,10 +372,10 @@ describe("when someone else registered the invited email first", () => {
   const EMAIL = "invited@example.com";
   const THEIRS = "squatter's password";
   let token: string;
-  let squatter: Session;
+  let squatter: { id: string; email: string };
 
   beforeEach(async () => {
-    squatter = await signUp(EMAIL, "customer", THEIRS);
+    squatter = { id: await register(EMAIL, THEIRS), email: EMAIL };
     ({ token } = await invite(await signUp("admin@example.com", "admin"), EMAIL));
     sendEmail.mockClear();
   });
@@ -372,15 +391,15 @@ describe("when someone else registered the invited email first", () => {
 
   async function expectSquatterLockedOut() {
     expect((await signIn(EMAIL, THEIRS)).statusCode).toBe(401);
-    expect((await call("GET", "/api/user/me", squatter)).statusCode).toBe(401);
     expect(await db.select().from(session).where(eq(session.userId, squatter.id))).toHaveLength(1);
   }
 
-  it("leaves them no password and no session once the real person accepts", async () => {
-    await resetPassword("my own password");
+  it("never lets them in, and leaves them no password once the real person accepts", async () => {
+    expect((await signIn(EMAIL, THEIRS)).statusCode).toBe(403);
+    await resetPassword("my own password"); // also confirms the email
     const res = await signIn(EMAIL, "my own password");
+    expect(res.statusCode).toBe(200);
     const person = { ...squatter, cookie: cookieOf(res) };
-    expect((await call("GET", "/api/user/me", squatter)).statusCode).toBe(401); // the reset signed them out
     expect((await accept(person, token, "my own password")).statusCode).toBe(200);
     expect((await call("GET", "/api/admin/reviews", person)).statusCode).toBe(200);
     await expectSquatterLockedOut();
@@ -427,6 +446,90 @@ describe("when someone else registered the invited email first", () => {
     const res = await googleSignIn();
     const person = { cookie: cookieOf(res), id: res.json().user.id, email: EMAIL };
     expect((await accept(person, token)).json()).toEqual({ role: "reviewer" });
+  });
+});
+
+describe("confirming an email address", () => {
+  const EMAIL = "new@example.com";
+  const lastEmail = () => sendEmail.mock.calls.at(-1)![0] as Email;
+  /** The path of the confirmation link in the last email. */
+  const linkPath = () => {
+    const href = /href="([^"]*verify-email[^"]*)"/.exec(lastEmail().html)![1].replace(/&amp;/g, "&");
+    const url = new URL(href);
+    return url.pathname + url.search;
+  };
+  const verified = async () => (await db.select().from(user).where(eq(user.email, EMAIL)))[0].emailVerified;
+
+  it("is needed before signing in with a password", async () => {
+    await register(EMAIL);
+    expect(sentTo()).toEqual([[EMAIL]]);
+    const refused = await signIn(EMAIL);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().code).toBe("EMAIL_NOT_VERIFIED");
+    expect(await db.select().from(session)).toEqual([]);
+
+    const opened = await call("GET", linkPath() as string);
+    expect(opened.statusCode).toBe(302);
+    expect(opened.headers.location).toBe(CONFIRMED_URL);
+    expect(opened.cookies).toEqual([]); // the password is still needed
+    expect((await signIn(EMAIL)).statusCode).toBe(200);
+  });
+
+  it("doesn't reveal that an account is unconfirmed without its password", async () => {
+    await register(EMAIL);
+    expect((await signIn(EMAIL, "a wrong password")).statusCode).toBe(401);
+  });
+
+  it("sends another link on request, but not for confirmed or unknown addresses", async () => {
+    const resend = (email: string) =>
+      call("POST", "/api/auth/send-verification-email", undefined, { email, callbackURL: CONFIRMED_URL });
+    await register(EMAIL);
+    await signUp("done@example.com");
+    sendEmail.mockClear();
+    for (const email of [EMAIL, "done@example.com", "unknown@example.com"]) {
+      expect((await resend(email)).json()).toEqual({ status: true });
+    }
+    expect(sentTo()).toEqual([[EMAIL]]);
+    await call("GET", linkPath());
+    expect(await verified()).toBe(true);
+  });
+
+  it("refuses expired and altered links, and says so on the sign-in page", async () => {
+    await register(EMAIL);
+    const link = linkPath();
+    const altered = await call("GET", link.replace("token=", "token=x"));
+    expect(altered.headers.location).toBe(`${CONFIRMED_URL}&error=INVALID_TOKEN`);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 60 * 60 * 1000 });
+    try {
+      expect((await call("GET", link)).headers.location).toBe(`${CONFIRMED_URL}&error=TOKEN_EXPIRED`);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await verified()).toBe(false);
+  });
+
+  it("never logs the link's token", async () => {
+    await register(EMAIL);
+    const link = linkPath();
+    await call("GET", link);
+    expect(logs).toContain("/api/auth/verify-email?token=[redacted]");
+    expect(logs).not.toContain(new URL(link, ORIGIN).searchParams.get("token"));
+  });
+
+  it("answers a sign-up for an existing account like any other, and tells only its mailbox", async () => {
+    const owner = await signUp(EMAIL);
+    const shape = (body: object) => JSON.stringify(body, (key, value) => (["id", "email", "createdAt", "updatedAt", "name"].includes(key) ? "" : value));
+    const post = (email: string) =>
+      call("POST", "/api/auth/sign-up/email", undefined, { email, password: "another password", name: "", callbackURL: CONFIRMED_URL });
+    const existing = await post(EMAIL);
+    expect(lastEmail()).toMatchObject({ to: [EMAIL], subject: "You already have an account - Vetted Coverage" });
+    const fresh = await post("fresh@example.com");
+    expect(existing.statusCode).toBe(fresh.statusCode);
+    expect(shape(existing.json())).toBe(shape(fresh.json()));
+
+    expect((await signIn(EMAIL, "another password")).statusCode).toBe(401);
+    expect((await call("GET", "/api/user/me", owner)).statusCode).toBe(200);
   });
 });
 

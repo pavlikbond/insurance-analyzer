@@ -3,9 +3,14 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 
 vi.mock("../db/index.js", () => import("./test-db.js"));
+vi.mock("resend", () => ({
+  Resend: class {
+    emails = { send: async () => ({ data: { id: "email" }, error: null }) };
+  },
+}));
 
 import { db } from "../db/index.js";
-import { session } from "../db/auth-schema.js";
+import { session, user } from "../db/auth-schema.js";
 import { authRoutes } from "../routes/auth.js";
 import { clientIp, trustProxy } from "../utils/client-ip.js";
 
@@ -49,18 +54,21 @@ describe("client address", () => {
   it("is what Better Auth sees, whatever the client sends", async () => {
     vi.stubEnv("RENDER", "true");
     const app = await build();
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/auth/sign-up/email",
-      headers: {
-        origin: "http://localhost:5173",
-        "x-client-ip": "1.1.1.1",
-        "x-forwarded-for": "2.2.2.2",
-        "cf-connecting-ip": "203.0.113.9",
-      },
-      payload: { email: "ip@example.com", password: "correct horse", name: "Ip" },
-    });
-    expect(res.statusCode).toBe(200);
+    const post = (url: string) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: {
+          origin: "http://localhost:5173",
+          "x-client-ip": "1.1.1.1",
+          "x-forwarded-for": "2.2.2.2",
+          "cf-connecting-ip": "203.0.113.9",
+        },
+        payload: { email: "ip@example.com", password: "correct horse", name: "Ip" },
+      });
+    expect((await post("/api/auth/sign-up/email")).statusCode).toBe(200);
+    await db.update(user).set({ emailVerified: true });
+    expect((await post("/api/auth/sign-in/email")).statusCode).toBe(200);
     expect((await db.select().from(session))[0].ipAddress).toBe("203.0.113.9");
   });
 });

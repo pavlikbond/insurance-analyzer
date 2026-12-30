@@ -9,7 +9,7 @@ interface GuestRouteProps {
 /**
  * Route guard for guest-only pages (sign in, sign up, etc.)
  * Redirects authenticated users to the page they asked for, or the dashboard. This is also what moves people on
- * after they sign in or sign up: the session updates, and this redirect replaces the auth page in the history.
+ * after they sign in: the session updates, and this redirect replaces the auth page in the history.
  */
 export function GuestRoute({ children }: GuestRouteProps) {
   const { isAuthenticated, isLoading } = useAuth();

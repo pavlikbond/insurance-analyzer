@@ -43,8 +43,14 @@ async function signUp(name: string, role: Role = "customer"): Promise<Session> {
     payload: { email: `${name}@example.com`, password: "correct horse", name },
   });
   const id = res.json().user.id as string;
-  if (role !== "customer") await db.update(user).set({ role }).where(eq(user.id, id));
-  return { id, cookie: res.cookies.map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; ") };
+  await db.update(user).set({ role, emailVerified: true }).where(eq(user.id, id));
+  const signedIn = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/email",
+    headers: { origin: "http://localhost:5173" },
+    payload: { email: `${name}@example.com`, password: "correct horse" },
+  });
+  return { id, cookie: signedIn.cookies.map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; ") };
 }
 
 const save = (body: object) => call("PATCH", `/api/admin/reviews/${reviewId}`, reviewer, body);
@@ -68,6 +74,7 @@ beforeEach(async () => {
   admin = await signUp("admin", "admin");
   reviewer = await signUp("reviewer", "reviewer");
   customer = await signUp("customer");
+  sendEmail.mockClear(); // the confirmation emails
   [{ id: reviewId }] = await db.insert(humanReviews).values({ userId: customer.id, status: "queued" }).returning();
 });
 
@@ -189,4 +196,11 @@ it("migrates reviews that were already delivered into version 1", async () => {
   await run("0001_review_versions");
   const { rows } = await client.query("select version, assessment, published_by, published_at::text from review_versions");
   expect(rows).toEqual([{ version: 1, assessment: "Delivered text", published_by: null, published_at: "2026-01-02 03:04:05" }]);
+});
+
+it("shows the email of a publisher without a name", async () => {
+  await db.update(user).set({ name: "" }).where(eq(user.id, reviewer.id));
+  await save({ assessment: "Text" });
+  expect((await deliver()).statusCode).toBe(200);
+  expect((await adminView()).versions).toMatchObject([{ publishedBy: "reviewer@example.com" }]);
 });

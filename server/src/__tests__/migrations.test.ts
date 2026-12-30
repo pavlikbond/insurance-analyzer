@@ -32,3 +32,15 @@ it("builds an empty database, and changes nothing the second time", async () => 
   await migrate(drizzle(client), { migrationsFolder });
   expect(await applied()).toBe(entries.length);
 });
+
+it("signs out only the accounts that never confirmed their email, and keeps them", async () => {
+  const client = new PGlite();
+  await migrate(drizzle(client), { migrationsFolder: "src/db/migrations" });
+  await client.exec(`
+    INSERT INTO "user" (id, name, email, email_verified) VALUES ('yes', '', 'yes@example.com', true), ('no', '', 'no@example.com', false);
+    INSERT INTO session (id, token, user_id, expires_at, updated_at) VALUES ('s1', 't1', 'yes', now(), now()), ('s2', 't2', 'no', now(), now());
+  `);
+  await client.exec(readFileSync(new URL("0002_sign_out_unverified.sql", folder), "utf8"));
+  expect((await client.query("select user_id from session")).rows).toEqual([{ user_id: "yes" }]);
+  expect((await client.query('select id from "user"')).rows).toHaveLength(2);
+});

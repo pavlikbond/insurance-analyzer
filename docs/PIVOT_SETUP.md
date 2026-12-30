@@ -24,7 +24,7 @@ From `server/`, run `npm run db:migrate`. For schema changes, see section 2 of `
 ### Roles
 
 Accounts are customers by default. Reviewers see the queue, write and deliver reviews. Admins can also refund and manage
-people. To make the first admin, sign up in the app, then from `server/`:
+people. To make the first admin, sign up in the app and confirm your email, then from `server/`:
 
 ```bash
 npm run admin:grant -- you@example.com
@@ -45,7 +45,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 
 ## 4. Manual end-to-end test
 
-1. Sign up as a normal customer. Go to **Request a review**, upload a PDF, answer the questionnaire, continue to payment.
+1. Sign up as a normal customer, open the link in the confirmation email and sign in. Go to **Request a review**, upload a PDF, answer the questionnaire, continue to payment.
 2. Pay with test card `4242 4242 4242 4242` (any future date, any CVC).
 3. You land on `/reviews/:id`. Status should be **In queue** with a due date (payment is applied by the webhook or the
    post-checkout sync, whichever arrives first). A confirmation email is sent, and reviewers and admins get a "new review" email.
@@ -58,7 +58,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 ## 5. Known limits / follow-ups
 
 - Compliance wording is a placeholder (`src/components/Disclaimer.tsx`, marked `TODO(owner)`).
-- Without `EMAIL_FROM`, emails are sent from `onboarding@resend.dev`, which only reaches the Resend account owner. The live app sets it to an address on `vettedcoverage.com`.
+- Without `EMAIL_FROM`, emails are sent from `onboarding@resend.dev`, which only reaches the Resend account owner, so nobody else can confirm a password account. The live app sets it to an address on `vettedcoverage.com`.
 - To put the live site on `vettedcoverage.com`, follow [Connect the domain](DEPLOY.md#connect-the-domain) (DNS and HTTPS
   first, then Google, `FRONTEND_ORIGIN` and `BETTER_AUTH_URL`, and Stripe), then
   [Send email from the domain](DEPLOY.md#send-email-from-the-domain) (verify in Resend, then set `EMAIL_FROM`).

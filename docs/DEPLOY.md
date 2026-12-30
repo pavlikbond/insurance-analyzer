@@ -37,12 +37,12 @@ Don't use `db:push` on a shared or live database: it skips the migration history
 already been applied; add another one.
 
 ### First admin
-Sign up in the deployed app with your own email, then in Render > `insurance-app` > Shell:
+Sign up in the deployed app with your own email, confirm it with the link you receive, then in Render > `insurance-app` > Shell:
 
     cd server && npm run admin:grant -- you@example.com
 
 Reload the app: **Reviewer** and **People** appear in the menu. Invite everyone else from **People**. The command only
-works for an existing account. Sign-up doesn't verify emails, so make sure the account is the one you just created.
+works for an existing account. Make sure the account is the one you just created.
 
 ## 3. S3
 In AWS CloudShell (or anywhere the AWS CLI is logged in with rights to create buckets and users):
