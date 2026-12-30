@@ -166,7 +166,7 @@ export function AdminReviewDetail() {
       </Link>
 
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-3xl font-bold">{review.policy?.originalFileName ?? "Review"}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold">{review.policy?.originalFileName ?? "Review"}</h1>
         <StatusChip status={review.status} />
         {review.callPaidAt && <Badge>Call paid</Badge>}
       </div>

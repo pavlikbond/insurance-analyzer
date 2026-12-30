@@ -45,7 +45,7 @@ export function PolicyDetail() {
       </Link>
 
       <div className="flex items-center gap-2">
-        <h1 className="text-3xl font-bold">{policy.originalFileName}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold">{policy.originalFileName}</h1>
         <Button onClick={handleDownloadPolicy} variant="ghost" size="icon" className="h-8 w-8" title="Download Policy PDF">
           <Download className="h-4 w-4" />
         </Button>
