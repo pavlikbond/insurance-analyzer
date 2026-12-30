@@ -23,9 +23,9 @@ const EMAIL_COLORS = {
   border: "#eaddde", // light - borders
 } as const;
 
-// The logo's typeface where the mail app has it or can load it, and a similar serif where it can't
-const EMAIL_FONT = "'Cormorant Garamond', Garamond, Georgia, serif";
-const EMAIL_FONT_LINK = `<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">`;
+// The site's typeface where the mail app has it or can load it, and a similar serif where it can't
+const EMAIL_FONT = "'EB Garamond', Garamond, Georgia, serif";
+const EMAIL_FONT_LINK = `<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&display=swap" rel="stylesheet">`;
 
 // A PNG, because many mail apps don't show SVG. The alt text stands in when images are blocked.
 const EMAIL_LOGO = `<img src="${frontendOrigin}/logo-white.png" alt="Vetted Coverage" width="216" height="30" style="display: block; margin: 0 auto 16px; border: 0; color: ${EMAIL_COLORS.primaryForeground};">`;
@@ -46,7 +46,7 @@ function generatePasswordResetEmailHtml(displayName: string, resetUrl: string): 
         ${EMAIL_FONT_LINK}
         <title>Reset Your Password</title>
       </head>
-      <body style="font-family: ${EMAIL_FONT}; font-weight: 600; font-size: 18px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
+      <body style="font-family: ${EMAIL_FONT}; font-weight: 500; font-size: 18px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
           ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">Reset Your Password</h1>
@@ -158,7 +158,7 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
         ${EMAIL_FONT_LINK}
         <title>${escapeHtml(title)}</title>
       </head>
-      <body style="font-family: ${EMAIL_FONT}; font-weight: 600; font-size: 18px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
+      <body style="font-family: ${EMAIL_FONT}; font-weight: 500; font-size: 18px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px; background-color: ${EMAIL_COLORS.background};">
         <div style="background: ${EMAIL_COLORS.primary}; padding: 30px; text-align: center; border-radius: 8px 8px 0 0;">
           ${EMAIL_LOGO}
           <h1 style="color: ${EMAIL_COLORS.primaryForeground}; margin: 0; font-size: 24px; font-weight: 600;">${escapeHtml(title)}</h1>
