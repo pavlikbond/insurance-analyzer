@@ -1,8 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { authRoutes } from "./auth";
-import { policiesRoutes } from "./policies";
+import { casesRoutes } from "./cases";
 import { userRoutes } from "./user";
-import { reviewsRoutes } from "./reviews";
 import { adminReviewsRoutes } from "./admin-reviews";
 import { adminPeopleRoutes } from "./admin-people";
 import { invitationsRoutes } from "./invitations";
@@ -12,14 +11,11 @@ export async function registerRoutes(fastify: FastifyInstance) {
   // Register Better Auth routes (must be registered early to handle /api/auth/*)
   await fastify.register(authRoutes);
 
-  // Register policy routes
-  await fastify.register(policiesRoutes);
-
   // Register user routes
   await fastify.register(userRoutes);
 
-  // Human review flow (customer-facing)
-  await fastify.register(reviewsRoutes);
+  // Cases: documents, reviews, calls and payments (customer-facing)
+  await fastify.register(casesRoutes);
 
   // Reviewer / admin dashboard API
   await fastify.register(adminReviewsRoutes);

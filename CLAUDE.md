@@ -56,6 +56,16 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook   # payments in loc
 **One app, one origin.** In production the server also serves the built web app. There was a separate Astro landing site;
 it was removed on purpose because it broke navigation and sign-in.
 
+**Cases** (`server/src/db/schema.ts`)
+- A case is the center of the data: it holds the customer's answers, and has documents, reviews, calls and payments. New
+  features that belong to a request hang off the case.
+- A case has no stored status. It is worked out from its reviews and calls.
+- A case can have several reviews, but the database allows only one open (pending, queued or in progress) at a time.
+- Only the case has an owner. Reach its documents, reviews and calls through it.
+- Staff pages and `/api/admin/reviews` are about one review, because that is what reviewers work on.
+- Cases made from old policies have the policy's id, and calls made from old reviews have the review's id. Old links and
+  open Stripe checkouts rely on that.
+
 **Payments** (`server/src/utils/stripe.ts`)
 - Stripe hosted Checkout, with prices sent inline. There are no Stripe products and no publishable key.
 - `fulfillCheckoutSession` is the only place a payment changes app state. The webhook and the check after checkout both
@@ -69,15 +79,15 @@ it was removed on purpose because it broke navigation and sign-in.
 - Staff are invited from the People page. There is no admin email list in the settings: an account can
   be registered with a listed address before its owner does. Only the first admin needs `admin:grant`.
 - Staff accounts are for work only. They're redirected from the customer pages, and customer routes that upload, request
-  or pay use `requireCustomer`. Their own policies and reviews are kept for if the role is removed.
+  or pay use `requireCustomer`. Their own cases are kept for if the role is removed.
 - Every `/api/admin` route must use `requireReviewer` or `requireAdmin`, and be listed in `access.test.ts`.
 
-**Policy files (S3)**
+**Documents (S3)**
 - Private bucket. Uploads go through the server, and downloads use presigned links that last 1 hour. No CORS rule is needed.
-- File keys are made by the server. Every customer route checks who owns the policy.
-- Deleting a policy permanently deletes its PDF but keeps the row, because reviews and payments refer to it. It is refused
-  while a paid review is queued or in progress, and cancels an unpaid one.
-- Get links from `getPolicyDownloadUrl`, which refuses deleted policies.
+- File keys are made by the server. Every customer route checks who owns the case.
+- Deleting a document permanently deletes its PDF but keeps the row, so a delivered review keeps its name. It is refused
+  while a paid review is queued or in progress. Deleting the last one cancels an unpaid review.
+- Get links from `getDocumentUrl`, which refuses deleted documents.
 
 **Accounts**
 - Password accounts must confirm their email before signing in. Google accounts don't need to.
@@ -94,8 +104,6 @@ it was removed on purpose because it broke navigation and sign-in.
 **Rate limits** use `clientIp`. On Render it reads `CF-Connecting-IP`, because clients can fake `X-Forwarded-For`.
 Confirmation, "you already have an account" and password reset emails are also limited per recipient: 1 a minute and 10 in
 24 hours of each kind (`email-limits.ts`). A skipped email gets the usual response. Send new account emails through it.
-
-**Naming:** the `contracts` table object in the code is the `policies` table in the database.
 
 ## Database changes
 

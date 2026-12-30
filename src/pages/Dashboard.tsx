@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
-import { useReviews } from "@/hooks/useReviews";
-import { usePolicies } from "@/hooks/usePolicies";
+import { useCases } from "@/hooks/useCases";
 import { useUser } from "@/hooks/useUser";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,13 +9,12 @@ import { cn } from "@/lib/utils";
 
 export function Dashboard() {
   const { data: user } = useUser();
-  const { data: reviewsData, isLoading } = useReviews();
-  const { data: policiesData } = usePolicies();
+  const { data, isLoading } = useCases();
 
-  const reviews = reviewsData?.reviews ?? [];
-  const inProgress = reviews.filter((r) => r.status === "queued" || r.status === "in_progress");
-  const delivered = reviews.filter((r) => r.status === "completed");
-  const awaitingPayment = reviews.filter((r) => r.status === "pending");
+  const cases = data?.cases ?? [];
+  const inProgress = cases.filter((c) => c.review?.status === "queued" || c.review?.status === "in_progress");
+  const delivered = cases.filter((c) => c.review?.status === "completed");
+  const awaitingPayment = cases.filter((c) => c.review?.status === "pending");
 
   return (
     <div className="space-y-8">
@@ -51,9 +49,9 @@ export function Dashboard() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
-              <FileText className="h-4 w-4" /> Policies stored
+              <FileText className="h-4 w-4" /> Documents stored
             </CardDescription>
-            <CardTitle className="text-3xl">{policiesData?.total ?? 0}</CardTitle>
+            <CardTitle className="text-3xl">{cases.reduce((sum, c) => sum + c.documents.length, 0)}</CardTitle>
           </CardHeader>
         </Card>
       </div>
@@ -70,7 +68,7 @@ export function Dashboard() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Link to={`/reviews/${awaitingPayment[0].id}`} className={cn(buttonVariants())}>
+            <Link to={`/cases/${awaitingPayment[0].id}`} className={cn(buttonVariants())}>
               Continue
             </Link>
           </CardContent>
@@ -79,12 +77,12 @@ export function Dashboard() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Recent reviews</CardTitle>
+          <CardTitle>Recent cases</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="py-6 text-center text-muted-foreground">Loading...</div>
-          ) : reviews.length === 0 ? (
+          ) : cases.length === 0 ? (
             <div className="py-6 text-center">
               <p className="mb-4 text-muted-foreground">
                 Upload your policy and a real insurance professional will review it for you.
@@ -95,22 +93,22 @@ export function Dashboard() {
             </div>
           ) : (
             <ul className="divide-y">
-              {reviews.slice(0, 5).map((review) => (
-                <li key={review.id}>
+              {cases.slice(0, 5).map((item) => (
+                <li key={item.id}>
                   <Link
-                    to={`/reviews/${review.id}`}
+                    to={`/cases/${item.id}`}
                     className="-mx-2 flex items-center justify-between gap-4 rounded-md px-2 py-3 hover:bg-muted/50"
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{review.policy?.originalFileName ?? "(deleted policy)"}</p>
+                      <p className="truncate font-medium">{item.name}</p>
                       <p className="text-xs text-muted-foreground">
-                        Requested {new Date(review.requestedAt).toLocaleDateString()}
-                        {review.dueAt &&
-                          review.status !== "completed" &&
-                          ` · expected by ${new Date(review.dueAt).toLocaleDateString()}`}
+                        Created {new Date(item.createdAt).toLocaleDateString()}
+                        {item.review?.dueAt &&
+                          item.review.status !== "completed" &&
+                          ` · expected by ${new Date(item.review.dueAt).toLocaleDateString()}`}
                       </p>
                     </div>
-                    <StatusChip status={review.status} />
+                    {item.review && <StatusChip status={item.review.status} />}
                   </Link>
                 </li>
               ))}

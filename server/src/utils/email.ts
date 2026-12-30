@@ -272,15 +272,19 @@ function formatDate(date: Date): string {
   return date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
 }
 
-export interface ReviewEmailContext {
-  reviewId: string;
+const staffLink = (reviewId?: string) => `${frontendOrigin}/admin/reviews${reviewId ? `/${reviewId}` : ""}`;
+
+export interface CaseEmailContext {
+  caseId: string;
+  /** For links to the staff page, which is about one review. */
+  reviewId?: string;
   policyName: string;
   customerName?: string | null;
   customerEmail: string;
 }
 
 /** Customer: payment received, review queued. */
-export async function sendReviewReceivedEmail(ctx: ReviewEmailContext & { dueAt: Date }): Promise<void> {
+export async function sendReviewReceivedEmail(ctx: CaseEmailContext & { dueAt: Date }): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
   const html = renderEmailLayout(
     "We've received your policy",
@@ -289,27 +293,27 @@ export async function sendReviewReceivedEmail(ctx: ReviewEmailContext & { dueAt:
      insurance professional will review it personally.</p>
      <p>You can expect your written review within <strong>3–5 business days</strong> (by ${escapeHtml(formatDate(ctx.dueAt))} at the latest).
      We'll email you the moment it's ready, and you can also check progress any time in your account.</p>`,
-    { label: "View your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+    { label: "View your review", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );
   await sendEmailSafely(ctx.customerEmail, "We've received your policy for review", html, "review received email");
 }
 
 /** Customer: a delayed payment (e.g. a bank debit) didn't go through. */
-export async function sendPaymentFailedEmail(ctx: ReviewEmailContext): Promise<void> {
+export async function sendPaymentFailedEmail(ctx: CaseEmailContext): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
   const html = renderEmailLayout(
     "Your payment didn't go through",
     `<p style="margin-top: 0;">Hi ${name},</p>
      <p>The payment for <strong>${escapeHtml(ctx.policyName)}</strong> was not completed by your bank or payment
-     provider. Everything you sent us is saved, and you can pay again from your review page.</p>`,
-    { label: "Try again", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+     provider. Everything you sent us is saved, and you can pay again from your case page.</p>`,
+    { label: "Try again", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );
   await sendEmailSafely(ctx.customerEmail, "Your payment didn't go through", html, "payment failed email");
 }
 
 /** Reviewers and admins: a new paid review is waiting. */
 export async function sendNewReviewAdminEmail(
-  ctx: ReviewEmailContext & { dueAt: Date; phone?: string | null }
+  ctx: CaseEmailContext & { dueAt: Date; phone?: string | null }
 ): Promise<void> {
   const html = renderEmailLayout(
     "New review in the queue",
@@ -320,13 +324,13 @@ export async function sendNewReviewAdminEmail(
        <li><strong>Policy:</strong> ${escapeHtml(ctx.policyName)}</li>
        <li><strong>Due:</strong> ${escapeHtml(formatDate(ctx.dueAt))}</li>
      </ul>`,
-    { label: "Open in reviewer dashboard", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
+    { label: "Open in reviewer dashboard", url: staffLink(ctx.reviewId) }
   );
   await sendToStaff(["reviewer", "admin"], `New review: ${ctx.policyName}`, html, "new review admin email");
 }
 
 /** Customer: written review is ready. */
-export async function sendReviewDeliveredEmail(ctx: ReviewEmailContext): Promise<void> {
+export async function sendReviewDeliveredEmail(ctx: CaseEmailContext): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
   const html = renderEmailLayout(
     "Your policy review is ready",
@@ -334,26 +338,26 @@ export async function sendReviewDeliveredEmail(ctx: ReviewEmailContext): Promise
      <p>Your written review of <strong>${escapeHtml(ctx.policyName)}</strong> is ready. It's stored in your account
      alongside your policy, so you can come back to it any time.</p>
      <p>Want to talk it through? You can add a <strong>30-minute call</strong> to go over the findings and ask questions
-     directly from the review page.</p>`,
-    { label: "Read your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+     directly from the same page.</p>`,
+    { label: "Read your review", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );
   await sendEmailSafely(ctx.customerEmail, `Your policy review is ready: ${ctx.policyName}`, html, "review delivered email");
 }
 
 /** Customer: the delivered review was changed. */
-export async function sendReviewUpdatedEmail(ctx: ReviewEmailContext): Promise<void> {
+export async function sendReviewUpdatedEmail(ctx: CaseEmailContext): Promise<void> {
   const html = renderEmailLayout(
     "Your review was updated",
     `<p style="margin-top: 0;">Hi ${escapeHtml(ctx.customerName || "there")},</p>
      <p>We've updated your written review of <strong>${escapeHtml(ctx.policyName)}</strong>. The latest version is in your
      account.</p>`,
-    { label: "Read your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+    { label: "Read your review", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );
   await sendEmailSafely(ctx.customerEmail, `Your policy review was updated: ${ctx.policyName}`, html, "review updated email");
 }
 
 /** Customer (booking link) + heads-up to reviewers and admins after the call add-on is purchased. */
-export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookingUrl?: string }): Promise<void> {
+export async function sendCallPurchasedEmails(ctx: CaseEmailContext & { bookingUrl?: string }): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
   const bookingParagraph = ctx.bookingUrl
     ? `<p>Pick a time that works for you using the button below.</p>`
@@ -365,7 +369,7 @@ export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookin
      ${bookingParagraph}`,
     ctx.bookingUrl
       ? { label: "Schedule your call", url: ctx.bookingUrl }
-      : { label: "View your review", url: `${frontendOrigin}/reviews/${ctx.reviewId}` }
+      : { label: "View your review", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );
   await sendEmailSafely(ctx.customerEmail, "Schedule your 30-minute policy review call", customerHtml, "call purchased email");
 
@@ -373,7 +377,7 @@ export async function sendCallPurchasedEmails(ctx: ReviewEmailContext & { bookin
     "Call add-on purchased",
     `<p style="margin-top: 0;">${escapeHtml(ctx.customerName || ctx.customerEmail)} purchased the 30-minute call for
      <strong>${escapeHtml(ctx.policyName)}</strong>.</p>`,
-    { label: "Open review", url: `${frontendOrigin}/admin/reviews/${ctx.reviewId}` }
+    { label: "Open review", url: staffLink(ctx.reviewId) }
   );
   await sendToStaff(["reviewer", "admin"], `Call purchased: ${ctx.policyName}`, adminHtml, "call purchased admin email");
 }
@@ -383,7 +387,7 @@ export async function sendAdminAlertEmail(subject: string, message: string, revi
   const html = renderEmailLayout(
     subject,
     `<p style="margin-top: 0;">${escapeHtml(message)}</p>`,
-    reviewId ? { label: "Open in reviewer dashboard", url: `${frontendOrigin}/admin/reviews/${reviewId}` } : undefined
+    reviewId ? { label: "Open in reviewer dashboard", url: staffLink(reviewId) } : undefined
   );
   await sendToStaff(["admin"], subject, html, "admin alert email");
 }

@@ -3,9 +3,9 @@ import Stripe from "stripe";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
-import { humanReviews, contracts, payments } from "../db/schema.js";
-import { user } from "../db/auth-schema.js";
+import { calls, humanReviews, payments } from "../db/schema.js";
 import { addBusinessDays } from "./business-days.js";
+import { getCaseContact, latestReview } from "./cases.js";
 import {
   sendReviewReceivedEmail,
   sendNewReviewAdminEmail,
@@ -13,13 +13,16 @@ import {
   sendPaymentFailedEmail,
   sendAdminAlertEmail,
 } from "./email.js";
+import type { Transaction } from "./roles.js";
 
 export const stripe = new Stripe(appConfig.stripe.secretKey);
 
 export type CheckoutKind = "review" | "call";
 
 interface CheckoutParams {
-  reviewId: string;
+  /** The review or call being paid for. */
+  id: string;
+  caseId: string;
   customerEmail: string;
   policyName: string;
 }
@@ -30,6 +33,52 @@ const paymentTypeOf = (kind: CheckoutKind) => (kind === "review" ? ("human_revie
 const formatUsd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const idOf = (ref: string | { id: string } | null | undefined) => (typeof ref === "string" ? ref : (ref?.id ?? null));
 
+// ---- What a payment is for: a review or a call ----
+
+interface Target {
+  kind: CheckoutKind;
+  id: string;
+}
+
+/** Null if the metadata isn't ours. Call checkouts opened before cases existed name the review, whose id the call was given. */
+function targetOf(metadata: Stripe.Metadata | null | undefined): Target | null {
+  if (metadata?.kind === "review" && metadata.reviewId) return { kind: "review", id: metadata.reviewId };
+  const callId = metadata?.callId ?? metadata?.reviewId;
+  return metadata?.kind === "call" && callId ? { kind: "call", id: callId } : null;
+}
+
+const tableOf = (kind: CheckoutKind) => (kind === "review" ? humanReviews : calls);
+const paymentsFor = ({ kind, id }: Target) => eq(kind === "review" ? payments.humanReviewId : payments.callId, id);
+const targetOfPayment = (payment: typeof payments.$inferSelect): Target | null =>
+  payment.humanReviewId
+    ? { kind: "review", id: payment.humanReviewId }
+    : payment.callId
+      ? { kind: "call", id: payment.callId }
+      : null;
+
+async function findTarget({ kind, id }: Target) {
+  const table = tableOf(kind);
+  const [row] = await db
+    .select({ caseId: table.caseId, checkoutSessionId: table.checkoutSessionId, status: table.status })
+    .from(table)
+    .where(eq(table.id, id))
+    .limit(1);
+  return row;
+}
+
+/** Lock what is being paid for, so concurrent payments and refunds for it are applied one after another. */
+async function lockTarget(tx: Transaction, { kind, id }: Target) {
+  const table = tableOf(kind);
+  const [row] = await tx.select({ caseId: table.caseId, status: table.status }).from(table).where(eq(table.id, id)).for("update");
+  return row;
+}
+
+/** The staff page to link to in an alert about a payment. */
+async function staffReviewId(target: Target | null, caseId: string | null): Promise<string | undefined> {
+  if (target?.kind === "review") return target.id;
+  return caseId ? (await latestReview(caseId))?.id : undefined;
+}
+
 // ---- Starting a checkout ----
 
 /**
@@ -39,11 +88,11 @@ const idOf = (ref: string | { id: string } | null | undefined) => (typeof ref ==
 function createSession(kind: CheckoutKind, params: CheckoutParams, previousSessionId: string | null) {
   const isReview = kind === "review";
   const amount = priceCents(kind);
-  const metadata = { reviewId: params.reviewId, kind, amountCents: String(amount) };
+  const metadata = { caseId: params.caseId, [isReview ? "reviewId" : "callId"]: params.id, kind, amountCents: String(amount) };
   const body: Stripe.Checkout.SessionCreateParams = {
     mode: "payment",
     customer_email: params.customerEmail,
-    client_reference_id: params.reviewId,
+    client_reference_id: params.id,
     line_items: [
       {
         quantity: 1,
@@ -61,14 +110,14 @@ function createSession(kind: CheckoutKind, params: CheckoutParams, previousSessi
     ],
     metadata,
     payment_intent_data: { metadata },
-    success_url: `${appConfig.frontendOrigin}/reviews/${params.reviewId}?checkout=success&kind=${kind}`,
-    cancel_url: `${appConfig.frontendOrigin}/reviews/${params.reviewId}?checkout=cancelled`,
+    success_url: `${appConfig.frontendOrigin}/cases/${params.caseId}?checkout=success&kind=${kind}`,
+    cancel_url: `${appConfig.frontendOrigin}/cases/${params.caseId}?checkout=cancelled`,
   };
   // Stripe rejects a reused key with different parameters, so the parameters are part of the key.
   const hash = createHash("sha256")
     .update(JSON.stringify([previousSessionId, body]))
     .digest("hex");
-  return stripe.checkout.sessions.create(body, { idempotencyKey: `checkout-${kind}-${params.reviewId}-${hash}` });
+  return stripe.checkout.sessions.create(body, { idempotencyKey: `checkout-${kind}-${params.id}-${hash}` });
 }
 
 /** Fetch a session with its payment intent. Null if it doesn't exist (e.g. the Stripe account or mode was switched). */
@@ -96,13 +145,13 @@ function sessionPaymentState(session: Stripe.Checkout.Session): SessionPaymentSt
 export type OpenCheckoutResult = { status: "open"; url: string } | { status: "paid" } | { status: "processing" };
 
 /**
- * Get a payable checkout for a review, making sure at most one is payable at a time: an open session is re-used, or
+ * Get a payable checkout for a review or call, making sure at most one is payable at a time: an open session is re-used, or
  * expired first if the price changed. Reports "paid"/"processing" instead of letting the customer pay again.
  */
 export async function openCheckout(kind: CheckoutKind, params: CheckoutParams): Promise<OpenCheckoutResult> {
-  const [review] = await db.select().from(humanReviews).where(eq(humanReviews.id, params.reviewId)).limit(1);
-  if (!review) throw new Error(`Review ${params.reviewId} not found`);
-  const previousId = kind === "review" ? review.checkoutSessionId : review.callCheckoutSessionId;
+  const target = await findTarget({ kind, id: params.id });
+  if (!target) throw new Error(`The ${kind} ${params.id} was not found`);
+  const previousId = target.checkoutSessionId;
 
   let previous = previousId ? await retrieveSession(previousId) : null;
   if (previous?.status === "open") {
@@ -137,10 +186,8 @@ export async function openCheckout(kind: CheckoutKind, params: CheckoutParams): 
 
   const session = await createSession(kind, params, previousId);
   if (!session.url) throw new Error(`Checkout session ${session.id} has no URL`);
-  await db
-    .update(humanReviews)
-    .set(kind === "review" ? { checkoutSessionId: session.id } : { callCheckoutSessionId: session.id })
-    .where(eq(humanReviews.id, params.reviewId));
+  const table = tableOf(kind);
+  await db.update(table).set({ checkoutSessionId: session.id }).where(eq(table.id, params.id));
   return { status: "open", url: session.url };
 }
 
@@ -174,54 +221,43 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
     return { fulfilled: false, reason: `payment_status is ${session.payment_status}` };
   }
 
-  const reviewId = session.metadata?.reviewId;
-  const kind = session.metadata?.kind as CheckoutKind | undefined;
-  if (!reviewId || (kind !== "review" && kind !== "call")) {
-    return { fulfilled: false, reason: "session has no reviewId/kind metadata" };
-  }
+  const target = targetOf(session.metadata);
+  if (!target) return { fulfilled: false, reason: "session has no review or call in its metadata" };
+  const { kind, id } = target;
+  const what = kind === "review" ? "review" : "call add-on";
 
   const paymentIntentId = idOf(session.payment_intent) ?? session.id;
   const charged = chargedAmount(session);
 
-  const [row] = await db
-    .select({
-      policyName: contracts.originalFileName,
-      customerName: user.name,
-      customerEmail: user.email,
-    })
-    .from(humanReviews)
-    .innerJoin(user, eq(humanReviews.userId, user.id))
-    .leftJoin(contracts, eq(humanReviews.contractId, contracts.id))
-    .where(eq(humanReviews.id, reviewId))
-    .limit(1);
-
-  if (!row) {
-    // The review is created before its checkout, so it has been deleted since: retrying can't help, a person must look.
+  const found = await findTarget(target);
+  const contact = found && (await getCaseContact(found.caseId));
+  if (!contact) {
+    // It is created before its checkout, so it has been deleted since: retrying can't help, a person must look.
     await sendAdminAlertEmail(
-      "Payment for a review that no longer exists",
-      `A payment of ${formatUsd(charged.amount)} (${paymentIntentId}) was received for review ${reviewId}, which does not exist. Refund it in the Stripe dashboard.`
+      `Payment for a ${what} that no longer exists`,
+      `A payment of ${formatUsd(charged.amount)} (${paymentIntentId}) was received for ${what} ${id}, which does not exist. Refund it in the Stripe dashboard.`
     );
-    return { fulfilled: false, reason: `review ${reviewId} not found` };
+    return { fulfilled: false, reason: `${what} ${id} not found` };
   }
 
   const now = new Date();
   const dueAt = addBusinessDays(now, appConfig.reviewTurnaroundDays);
 
   const outcome = await db.transaction(async (tx) => {
-    // Lock the review so concurrent payments and refunds for it are applied one after another.
-    const [review] = await tx.select().from(humanReviews).where(eq(humanReviews.id, reviewId)).for("update");
-    if (!review) throw new Error(`Review ${reviewId} was deleted while its payment was being applied`);
+    const locked = await lockTarget(tx, target);
+    if (!locked) throw new Error(`The ${what} ${id} was deleted while its payment was being applied`);
 
     const inserted = await tx
       .insert(payments)
       .values({
-        userId: review.userId,
+        userId: contact.userId,
+        caseId: contact.caseId,
         stripePaymentIntentId: paymentIntentId,
         amount: charged.amount,
         currency: charged.currency,
         status: "succeeded",
         type: paymentTypeOf(kind),
-        humanReviewId: review.id,
+        ...(kind === "review" ? { humanReviewId: id } : { callId: id }),
       })
       .onConflictDoNothing({ target: payments.stripePaymentIntentId })
       .returning({ id: payments.id });
@@ -232,42 +268,38 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
     if (expected && (charged.currency !== CURRENCY || String(charged.amount) !== expected)) {
       return { applied: false as const, reason: "amount mismatch", problem: "it does not match the price that was charged" };
     }
-    if (review.status === "cancelled") {
-      return { applied: false as const, reason: "review is cancelled", problem: "the review is cancelled" };
+    if (locked.status === "cancelled" || locked.status === "refunded") {
+      return { applied: false as const, reason: `${what} is ${locked.status}`, problem: `the ${what} is ${locked.status}` };
     }
-    if (kind === "review" ? review.status !== "pending" : review.callPaidAt) {
+    if (locked.status !== "pending") {
       return { applied: false as const, reason: "duplicate payment", problem: "it was already paid for" };
     }
 
-    await tx
-      .update(humanReviews)
-      .set(kind === "review" ? { status: "queued", paidAt: now, dueAt, updatedAt: now } : { callPaidAt: now, updatedAt: now })
-      .where(eq(humanReviews.id, review.id));
-    return { applied: true as const, contactPhone: review.contactPhone };
+    if (kind === "review") {
+      await tx.update(humanReviews).set({ status: "queued", paidAt: now, dueAt, updatedAt: now }).where(eq(humanReviews.id, id));
+    } else {
+      await tx.update(calls).set({ status: "paid", paidAt: now, updatedAt: now }).where(eq(calls.id, id));
+    }
+    return { applied: true as const };
   });
 
   if (!outcome.applied) {
     if (outcome.problem) {
       await sendAdminAlertEmail(
         "Payment needs a refund",
-        `A ${kind === "call" ? "call add-on" : "review"} payment of ${formatUsd(charged.amount)} from ${row.customerEmail} was received, but ${outcome.problem}. Check payment ${paymentIntentId} in the Stripe dashboard and refund it there.`,
-        reviewId
+        `A ${what} payment of ${formatUsd(charged.amount)} from ${contact.customerEmail} was received, but ${outcome.problem}. Check payment ${paymentIntentId} in the Stripe dashboard and refund it there.`,
+        await staffReviewId(target, contact.caseId)
       );
     }
     return { fulfilled: false, reason: outcome.reason };
   }
 
-  const emailCtx = {
-    reviewId,
-    policyName: row.policyName ?? "your policy",
-    customerName: row.customerName,
-    customerEmail: row.customerEmail,
-  };
+  const emailCtx = { ...contact, reviewId: await staffReviewId(target, contact.caseId) };
 
   // Emails are best-effort and never throw.
   if (kind === "review") {
     await sendReviewReceivedEmail({ ...emailCtx, dueAt });
-    await sendNewReviewAdminEmail({ ...emailCtx, dueAt, phone: outcome.contactPhone });
+    await sendNewReviewAdminEmail({ ...emailCtx, dueAt, phone: contact.contactPhone });
   } else {
     await sendCallPurchasedEmails({ ...emailCtx, bookingUrl: appConfig.callBookingUrl || undefined });
   }
@@ -285,38 +317,16 @@ export async function syncCheckoutSession(sessionId: string): Promise<FulfillRes
 /** A delayed payment (e.g. a bank debit) failed after checkout. Nothing to undo; ask the customer to pay again. */
 export async function handleAsyncPaymentFailed(sessionId: string): Promise<{ notified: boolean }> {
   const session = await retrieveSession(sessionId);
-  const reviewId = session?.metadata?.reviewId;
-  const kind = session?.metadata?.kind;
-  if (!session || !reviewId || (kind !== "review" && kind !== "call") || sessionPaymentState(session) === "paid") {
-    return { notified: false };
-  }
+  const target = targetOf(session?.metadata);
+  if (!session || !target || sessionPaymentState(session) === "paid") return { notified: false };
 
-  const [row] = await db
-    .select({
-      review: humanReviews,
-      policyName: contracts.originalFileName,
-      customerName: user.name,
-      customerEmail: user.email,
-    })
-    .from(humanReviews)
-    .innerJoin(user, eq(humanReviews.userId, user.id))
-    .leftJoin(contracts, eq(humanReviews.contractId, contracts.id))
-    .where(eq(humanReviews.id, reviewId))
-    .limit(1);
   // Stay quiet if the customer has already paid or started another checkout.
-  const stillOwed =
-    row &&
-    (kind === "review"
-      ? row.review.status === "pending" && row.review.checkoutSessionId === session.id
-      : row.review.status === "completed" && !row.review.callPaidAt && row.review.callCheckoutSessionId === session.id);
-  if (!stillOwed) return { notified: false };
+  const found = await findTarget(target);
+  if (found?.status !== "pending" || found.checkoutSessionId !== session.id) return { notified: false };
+  const contact = await getCaseContact(found.caseId);
+  if (!contact) return { notified: false };
 
-  await sendPaymentFailedEmail({
-    reviewId,
-    policyName: row.policyName ?? "your policy",
-    customerName: row.customerName,
-    customerEmail: row.customerEmail,
-  });
+  await sendPaymentFailedEmail(contact);
   return { notified: true };
 }
 
@@ -326,7 +336,7 @@ export async function handleAsyncPaymentFailed(sessionId: string): Promise<{ not
  * Record that a payment was refunded (fully). Idempotent: a payment that is already "refunded" is left alone and no
  * second alert is sent.
  *
- * A refunded review fee cancels the review unless it was already delivered; a refunded call add-on clears callPaidAt.
+ * A refunded review fee cancels the review unless it was already delivered; a refunded call can be bought again.
  * Neither happens while another payment still covers it, i.e. when the refund was for a duplicate.
  */
 async function recordRefund(paymentIntentId: string): Promise<{ applied: boolean; reason?: string }> {
@@ -334,10 +344,9 @@ async function recordRefund(paymentIntentId: string): Promise<{ applied: boolean
   const result = await db.transaction(async (tx) => {
     const [found] = await tx.select().from(payments).where(eq(payments.stripePaymentIntentId, paymentIntentId)).limit(1);
     if (!found) return { applied: false as const, reason: "no matching payment" };
-    // Same lock order as fulfillCheckoutSession: review first, then its payments.
-    if (found.humanReviewId) {
-      await tx.select({ id: humanReviews.id }).from(humanReviews).where(eq(humanReviews.id, found.humanReviewId)).for("update");
-    }
+    // Same lock order as fulfillCheckoutSession: what was paid for first, then its payments.
+    const target = targetOfPayment(found);
+    if (target) await lockTarget(tx, target);
     const [payment] = await tx
       .update(payments)
       .set({ status: "refunded", updatedAt: now })
@@ -345,25 +354,19 @@ async function recordRefund(paymentIntentId: string): Promise<{ applied: boolean
       .returning();
     if (!payment) return { applied: false as const, reason: "already refunded" };
 
-    if (payment.humanReviewId) {
+    if (target) {
       const [other] = await tx
         .select({ id: payments.id })
         .from(payments)
-        .where(
-          and(
-            eq(payments.humanReviewId, payment.humanReviewId),
-            eq(payments.type, payment.type),
-            eq(payments.status, "succeeded")
-          )
-        )
+        .where(and(paymentsFor(target), eq(payments.status, "succeeded")))
         .limit(1);
-      if (!other && payment.type === "human_review") {
+      if (!other && target.kind === "review") {
         await tx
           .update(humanReviews)
           .set({ status: "cancelled", updatedAt: now })
-          .where(and(eq(humanReviews.id, payment.humanReviewId), inArray(humanReviews.status, ["pending", "queued", "in_progress"])));
-      } else if (!other && payment.type === "call_addon") {
-        await tx.update(humanReviews).set({ callPaidAt: null, updatedAt: now }).where(eq(humanReviews.id, payment.humanReviewId));
+          .where(and(eq(humanReviews.id, target.id), inArray(humanReviews.status, ["pending", "queued", "in_progress"])));
+      } else if (!other) {
+        await tx.update(calls).set({ status: "refunded", updatedAt: now }).where(eq(calls.id, target.id));
       }
     }
     return { applied: true as const, payment };
@@ -373,7 +376,7 @@ async function recordRefund(paymentIntentId: string): Promise<{ applied: boolean
   await sendAdminAlertEmail(
     "Payment refunded",
     `A ${result.payment.type === "call_addon" ? "call add-on" : "review"} payment of ${formatUsd(result.payment.amount)} was refunded.`,
-    result.payment.humanReviewId ?? undefined
+    await staffReviewId(targetOfPayment(result.payment), result.payment.caseId)
   );
   return { applied: true };
 }
@@ -396,12 +399,9 @@ export async function syncRefunds(paymentIntentId: string): Promise<{ state: Ref
 
   const [payment] = await db.select().from(payments).where(eq(payments.stripePaymentIntentId, paymentIntentId)).limit(1);
   if (!payment) {
-    const reviewId = intent.metadata?.reviewId;
-    const [review] = reviewId
-      ? await db.select({ id: humanReviews.id }).from(humanReviews).where(eq(humanReviews.id, reviewId)).limit(1)
-      : [];
+    const target = targetOf(intent.metadata);
     // Ours, but the payment hasn't been recorded yet. Failing makes Stripe redeliver the refund later.
-    if (review) throw new Error(`Refund for ${paymentIntentId} arrived before its payment was recorded`);
+    if (target && (await findTarget(target))) throw new Error(`Refund for ${paymentIntentId} arrived before its payment was recorded`);
     return { state, reason: "no matching payment" };
   }
 
@@ -426,7 +426,7 @@ export async function handleRefundFailed(refund: Stripe.Refund): Promise<void> {
   await sendAdminAlertEmail(
     "Refund failed",
     `A refund of ${formatUsd(refund.amount)} for payment ${paymentIntentId} failed (${refund.failure_reason ?? "no reason given"}). The customer has not been refunded. Open the payment in the Stripe dashboard to sort it out.`,
-    payment?.humanReviewId ?? undefined
+    payment && (await staffReviewId(targetOfPayment(payment), payment.caseId))
   );
 }
 
@@ -439,20 +439,27 @@ export async function alertDispute(dispute: Stripe.Dispute): Promise<void> {
   await sendAdminAlertEmail(
     "Stripe dispute opened",
     `A dispute (${dispute.reason}) was opened for ${formatUsd(dispute.amount)}. Respond in the Stripe dashboard before the deadline.`,
-    payment?.humanReviewId ?? undefined
+    payment && (await staffReviewId(targetOfPayment(payment), payment.caseId))
   );
 }
 
-/** Refund the payment of one kind for a review through Stripe, then reflect the refund's actual state locally. */
+/** Refund the fee of a review, or the call of its case, through Stripe, then reflect the refund's actual state locally. */
 export async function refundReviewPayment(
   reviewId: string,
   kind: CheckoutKind
 ): Promise<{ ok: true; state: "refunded" | "pending" } | { ok: false; code: "not_found" | "failed"; reason: string }> {
+  const review = await findTarget({ kind: "review", id: reviewId });
+  if (!review) return { ok: false, code: "not_found", reason: "Review not found" };
+  // A call belongs to the case rather than to one of its reviews
   const [payment] = await db
     .select()
     .from(payments)
     .where(
-      and(eq(payments.humanReviewId, reviewId), eq(payments.type, paymentTypeOf(kind)), eq(payments.status, "succeeded"))
+      and(
+        kind === "review" ? eq(payments.humanReviewId, reviewId) : eq(payments.caseId, review.caseId),
+        eq(payments.type, paymentTypeOf(kind)),
+        eq(payments.status, "succeeded")
+      )
     )
     .orderBy(desc(payments.createdAt))
     .limit(1);

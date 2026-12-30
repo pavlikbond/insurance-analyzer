@@ -30,8 +30,7 @@ const mobileNavLinkPrimary =
 // The signed-in menu. Staff get their workspace instead of the customer pages.
 const CUSTOMER_LINKS = [
   { to: "/dashboard", label: "Dashboard" },
-  { to: "/policies", label: "Policies" },
-  { to: "/reviews", label: "Reviews" },
+  { to: "/cases", label: "Cases" },
 ];
 const REVIEWER_LINKS = [{ to: "/admin/reviews", label: "Queue" }];
 const ADMIN_LINKS = [...REVIEWER_LINKS, { to: "/admin/people", label: "People" }];

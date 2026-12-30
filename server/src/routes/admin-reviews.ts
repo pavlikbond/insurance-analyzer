@@ -1,13 +1,14 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, exists, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { contracts, humanReviews, reviewVersions } from "../db/schema.js";
+import { calls, cases, humanReviews, reviewVersions } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
 import { requireAdmin, requireReviewer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
-import { getPolicyDownloadUrl } from "../utils/s3.js";
+import { caseName, documentsByCase } from "../utils/cases.js";
+import { getDocumentUrl } from "../utils/s3.js";
 import { runPolicyAnalysis } from "../utils/ai-analysis.js";
 import { sendReviewDeliveredEmail, sendReviewUpdatedEmail } from "../utils/email.js";
 import { refundReviewPayment } from "../utils/stripe.js";
@@ -40,20 +41,22 @@ function intakeToContext(intake: IntakeAnswers | null | undefined): string | und
   return lines.length ? lines.join("\n") : undefined;
 }
 
+/** Whether a call about the review's case is paid for. */
+const callPaid = sql<boolean>`${exists(
+  db.select().from(calls).where(and(eq(calls.caseId, cases.id), eq(calls.status, "paid")))
+)}`;
+
 async function loadReview(reviewId: string) {
   const [row] = await db
-    .select({
-      review: humanReviews,
-      policy: contracts,
-      customerName: user.name,
-      customerEmail: user.email,
-    })
+    .select({ review: humanReviews, case: cases, callPaid, customerName: user.name, customerEmail: user.email })
     .from(humanReviews)
-    .innerJoin(user, eq(humanReviews.userId, user.id))
-    .leftJoin(contracts, eq(humanReviews.contractId, contracts.id))
+    .innerJoin(cases, eq(humanReviews.caseId, cases.id))
+    .innerJoin(user, eq(cases.userId, user.id))
     .where(eq(humanReviews.id, reviewId))
     .limit(1);
-  return row;
+  if (!row) return undefined;
+  const documents = (await documentsByCase([row.case.id])).get(row.case.id)!;
+  return { ...row, documents, name: caseName(documents) };
 }
 
 const hasText = (s: string | null | undefined): s is string => !!s?.trim();
@@ -106,29 +109,25 @@ async function listQueue(request: FastifyRequest, reply: FastifyReply) {
     }
 
     const rows = await db
-      .select({
-        review: humanReviews,
-        policyName: contracts.originalFileName,
-        customerName: user.name,
-        customerEmail: user.email,
-      })
+      .select({ review: humanReviews, callPaid, customerName: user.name, customerEmail: user.email })
       .from(humanReviews)
-      .innerJoin(user, eq(humanReviews.userId, user.id))
-      .leftJoin(contracts, eq(humanReviews.contractId, contracts.id))
+      .innerJoin(cases, eq(humanReviews.caseId, cases.id))
+      .innerJoin(user, eq(cases.userId, user.id))
       .where(where)
       .orderBy(asc(humanReviews.dueAt), desc(humanReviews.createdAt));
+    const documents = await documentsByCase([...new Set(rows.map((r) => r.review.caseId))]);
 
     return reply.status(200).send({
       reviews: rows.map((r) => ({
         id: r.review.id,
         status: r.review.status,
-        policyName: r.policyName ?? "(deleted policy)",
+        name: caseName(documents.get(r.review.caseId)!),
         customerName: r.customerName,
         customerEmail: r.customerEmail,
         paidAt: iso(r.review.paidAt),
         dueAt: iso(r.review.dueAt),
         completedAt: iso(r.review.completedAt),
-        callPaid: !!r.review.callPaidAt,
+        callPaid: r.callPaid,
       })),
       total: rows.length,
     });
@@ -148,22 +147,25 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
     const row = await loadReview(id);
     if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
 
-    const pdfUrl = await getPolicyDownloadUrl(row.policy);
     return reply.status(200).send({
       id: row.review.id,
       status: row.review.status,
-      customer: { name: row.customerName, email: row.customerEmail, phone: row.review.contactPhone ?? undefined },
-      policy: row.policy
-        ? {
-            id: row.policy.id,
-            originalFileName: row.policy.originalFileName,
-            coverageStart: row.policy.coverageStart,
-            coverageEnd: row.policy.coverageEnd ?? undefined,
-            description: row.policy.description ?? undefined,
-          }
-        : undefined,
-      pdfUrl,
-      intake: row.review.intakeAnswers ?? undefined,
+      customer: { name: row.customerName, email: row.customerEmail, phone: row.case.contactPhone ?? undefined },
+      name: row.name,
+      coverageStart: row.case.coverageStart ?? undefined,
+      coverageEnd: row.case.coverageEnd ?? undefined,
+      documents: await Promise.all(
+        row.documents
+          .filter((d) => !d.isDeleted)
+          .map(async (d) => ({
+            id: d.id,
+            name: d.originalFileName,
+            fileSize: d.fileSize,
+            uploadedAt: d.uploadedAt.toISOString(),
+            url: await getDocumentUrl(d),
+          }))
+      ),
+      intake: row.case.intakeAnswers ?? undefined,
       // What the reviewer is working on: unpublished edits if there are any
       assessment: row.review.assessmentDraft ?? row.review.assessment ?? "",
       publishedAssessment: row.review.status === "completed" ? (row.review.assessment ?? "") : undefined,
@@ -175,7 +177,7 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
       paidAt: iso(row.review.paidAt),
       dueAt: iso(row.review.dueAt),
       completedAt: iso(row.review.completedAt),
-      callPaidAt: iso(row.review.callPaidAt),
+      callPaid: row.callPaid,
     });
   } catch (error) {
     request.log.error(error, "Error fetching review (admin)");
@@ -241,11 +243,12 @@ async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
 
     const row = await loadReview(id);
     if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
-    if (!row.policy || row.policy.isDeleted) return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "The policy for this review no longer exists");
+    const [document] = row.documents.filter((d) => !d.isDeleted);
+    if (!document) return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "The documents for this review no longer exist");
 
     let draft: string;
     try {
-      const result = await runPolicyAnalysis(row.policy, intakeToContext(row.review.intakeAnswers as IntakeAnswers | null));
+      const result = await runPolicyAnalysis(document, intakeToContext(row.case.intakeAnswers as IntakeAnswers | null));
       draft = result.text;
     } catch (error) {
       request.log.error(error, "AI draft generation failed");
@@ -290,7 +293,8 @@ async function deliverReview(request: FastifyRequest, reply: FastifyReply) {
 
     await sendReviewDeliveredEmail({
       reviewId: id,
-      policyName: row.policy?.originalFileName ?? "your policy",
+      caseId: row.case.id,
+      policyName: row.name,
       customerName: row.customerName,
       customerEmail: row.customerEmail,
     });
@@ -360,7 +364,8 @@ async function publishUpdate(request: FastifyRequest, reply: FastifyReply) {
     if (notify) {
       await sendReviewUpdatedEmail({
         reviewId: id,
-        policyName: row.policy?.originalFileName ?? "your policy",
+        caseId: row.case.id,
+      policyName: row.name,
         customerName: row.customerName,
         customerEmail: row.customerEmail,
       });
