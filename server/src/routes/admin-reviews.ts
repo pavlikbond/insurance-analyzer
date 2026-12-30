@@ -162,6 +162,7 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
             name: d.originalFileName,
             fileSize: d.fileSize,
             uploadedAt: d.uploadedAt.toISOString(),
+            addedAfterPayment: !!row.review.paidAt && d.uploadedAt > row.review.paidAt,
             url: await getDocumentUrl(d),
           }))
       ),
@@ -243,12 +244,12 @@ async function generateAiDraft(request: FastifyRequest, reply: FastifyReply) {
 
     const row = await loadReview(id);
     if (!row) return sendErrorResponse(reply, 404, ErrorCode.NOT_FOUND, "Review not found");
-    const [document] = row.documents.filter((d) => !d.isDeleted);
-    if (!document) return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "The documents for this review no longer exist");
+    const documents = row.documents.filter((d) => !d.isDeleted);
+    if (documents.length === 0) return sendErrorResponse(reply, 400, ErrorCode.VALIDATION_ERROR, "The documents for this review no longer exist");
 
     let draft: string;
     try {
-      const result = await runPolicyAnalysis(document, intakeToContext(row.case.intakeAnswers as IntakeAnswers | null));
+      const result = await runPolicyAnalysis(documents, intakeToContext(row.case.intakeAnswers as IntakeAnswers | null));
       draft = result.text;
     } catch (error) {
       request.log.error(error, "AI draft generation failed");

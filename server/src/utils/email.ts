@@ -329,6 +329,17 @@ export async function sendNewReviewAdminEmail(
   await sendToStaff(["reviewer", "admin"], `New review: ${ctx.policyName}`, html, "new review admin email");
 }
 
+/** Reviewers and admins: the customer added to a case that is paid for. */
+export async function sendDocumentsAddedEmail(ctx: CaseEmailContext): Promise<void> {
+  const html = renderEmailLayout(
+    "New documents on a case",
+    `<p style="margin-top: 0;">${escapeHtml(ctx.customerName || ctx.customerEmail)} added documents to
+     <strong>${escapeHtml(ctx.policyName)}</strong>. The review page marks the ones added after payment.</p>`,
+    { label: "Open review", url: staffLink(ctx.reviewId) }
+  );
+  await sendToStaff(["reviewer", "admin"], `Documents added: ${ctx.policyName}`, html, "documents added email");
+}
+
 /** Customer: written review is ready. */
 export async function sendReviewDeliveredEmail(ctx: CaseEmailContext): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");

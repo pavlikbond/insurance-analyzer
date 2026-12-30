@@ -87,6 +87,10 @@ it was removed on purpose because it broke navigation and sign-in.
 - File keys are made by the server. Every customer route checks who owns the case.
 - Deleting a document permanently deletes its PDF but keeps the row, so a delivered review keeps its name. It is refused
   while a paid review is queued or in progress. Deleting the last one cancels an unpaid review.
+- A case takes up to 10 documents for the same price, also after paying, until the review is delivered. The limit is in
+  `server/src/utils/cases.ts` and `src/lib/documents.ts`.
+- Reviewers ask for missing documents by ordinary email. The app doesn't track such requests, on purpose. Staff get one email
+  per batch of documents added after payment.
 - Get links from `getDocumentUrl`, which refuses deleted documents.
 
 **Accounts**

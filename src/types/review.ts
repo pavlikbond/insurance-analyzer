@@ -59,7 +59,7 @@ export interface AdminReviewDetail {
   name: string;
   coverageStart?: string;
   coverageEnd?: string;
-  documents: CaseDocument[];
+  documents: (CaseDocument & { addedAfterPayment: boolean })[];
   intake?: IntakeAnswers;
   /** The reviewer's working text, including unpublished edits. */
   assessment: string;

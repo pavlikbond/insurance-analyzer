@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { MultipartFile } from "@fastify/multipart";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { appConfig } from "../config/index.js";
 import { db } from "../db/index.js";
 import { calls, cases, documents, humanReviews, type Case, type Document } from "../db/schema.js";
 import { requireAuth, requireCustomer } from "../middleware/auth.js";
 import { ErrorCode } from "../types/index.js";
-import { caseName, documentsByCase, latestReview, MAX_DOCUMENTS } from "../utils/cases.js";
+import { caseName, documentsByCase, getCaseContact, latestReview, MAX_DOCUMENTS, takesDocuments } from "../utils/cases.js";
+import { sendDocumentsAddedEmail } from "../utils/email.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import type { Transaction } from "../utils/roles.js";
 import { deleteDocumentFile, getDocumentUrl, s3Client } from "../utils/s3.js";
@@ -20,6 +21,8 @@ type Call = typeof calls.$inferSelect;
 type Problem = { code: 400 | 404 | 409; message: string };
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+/** Documents added within this time of another one are not announced to staff again. */
+const QUIET_MS = 10 * 60 * 1000;
 
 export const POLICY_TYPES = [
   "homeowners",
@@ -123,6 +126,7 @@ function toCustomerCase(found: Case, docs: Document[], review: Review | undefine
     bookingUrl: callPaid && appConfig.callBookingUrl ? appConfig.callBookingUrl : undefined,
     // Cases from before the request form was required have no answers for a reviewer to work from
     canPay: unpaid && current.length > 0 && !!found.intakeAnswers,
+    canAddDocuments: takesDocuments(review) && current.length < MAX_DOCUMENTS,
   };
 }
 
@@ -262,17 +266,18 @@ async function getCase(request: FastifyRequest, reply: FastifyReply) {
 /** Why no document can be added to this case right now, or null. */
 async function whyNoMoreDocuments(caseId: string, tx: Transaction | typeof db = db): Promise<Problem | null> {
   const review = await latestReview(caseId, tx);
-  if (review && review.status !== "pending" && review.status !== "cancelled") {
-    return { code: 409, message: "Documents can't be added after the review is paid for" };
+  if (!takesDocuments(review)) {
+    const delivered = review?.status === "completed";
+    return { code: 409, message: `Documents can't be added once the review is ${delivered ? "delivered" : "cancelled"}` };
   }
   const current = await tx
     .select({ id: documents.id })
     .from(documents)
     .where(and(eq(documents.caseId, caseId), eq(documents.isDeleted, false)));
-  return current.length >= MAX_DOCUMENTS ? { code: 409, message: `A case can have at most ${MAX_DOCUMENTS} document` } : null;
+  return current.length >= MAX_DOCUMENTS ? { code: 409, message: `A case can have at most ${MAX_DOCUMENTS} documents` } : null;
 }
 
-/** POST /api/cases/:id/documents — upload one PDF. */
+/** POST /api/cases/:id/documents — upload one PDF, also after paying. Staff are told if a review is waiting or under way. */
 async function addDocument(request: FastifyRequest, reply: FastifyReply) {
   try {
     await requireCustomer(request, reply);
@@ -311,17 +316,30 @@ async function addDocument(request: FastifyRequest, reply: FastifyReply) {
       return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to upload file to storage");
     }
 
-    let result: Problem | Document;
+    let result: Problem | { saved: Document; announceFor?: string };
     try {
       result = await db.transaction(async (tx) => {
         await lockCase(tx, own.id);
         const problem = await whyNoMoreDocuments(own.id, tx);
         if (problem) return problem;
+        const review = await latestReview(own.id, tx);
+        const now = new Date();
+        let announceFor: string | undefined;
+        if (review?.paidAt && isBeingReviewed(review)) {
+          // Several files are usually added together: one email is enough
+          const since = new Date(Math.max(review.paidAt.getTime(), now.getTime() - QUIET_MS));
+          const recent = await tx
+            .select({ id: documents.id })
+            .from(documents)
+            .where(and(eq(documents.caseId, own.id), gt(documents.uploadedAt, since)))
+            .limit(1);
+          if (recent.length === 0) announceFor = review.id;
+        }
         const [saved] = await tx
           .insert(documents)
-          .values({ caseId: own.id, fileName: fileId, originalFileName, ...stored, fileSize: content.length })
+          .values({ caseId: own.id, fileName: fileId, originalFileName, ...stored, fileSize: content.length, uploadedAt: now })
           .returning();
-        return saved;
+        return { saved, announceFor };
       });
     } catch (error) {
       await deleteDocumentFile(stored).catch((e: unknown) => request.log.error(e, "Could not remove an unsaved file"));
@@ -331,7 +349,11 @@ async function addDocument(request: FastifyRequest, reply: FastifyReply) {
       await deleteDocumentFile(stored).catch((e: unknown) => request.log.error(e, "Could not remove a refused file"));
       return sendProblem(reply, result);
     }
-    return reply.status(201).send({ id: result.id, name: result.originalFileName });
+    if (result.announceFor) {
+      const contact = await getCaseContact(own.id);
+      if (contact) await sendDocumentsAddedEmail({ ...contact, reviewId: result.announceFor });
+    }
+    return reply.status(201).send({ id: result.saved.id, name: result.saved.originalFileName });
   } catch (error) {
     request.log.error(error, "Error adding document");
     return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to upload the document");

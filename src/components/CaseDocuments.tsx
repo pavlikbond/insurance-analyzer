@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { FileText, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { FileText, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { useDeleteDocument } from "@/hooks/useCases";
+import { useAddDocument, useDeleteDocument } from "@/hooks/useCases";
+import { acceptPdfs, MAX_DOCUMENTS } from "@/lib/documents";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,12 +15,12 @@ import {
 import type { CaseDocument, CaseDetails } from "@/types/case";
 
 /** Links to the files of a case. `action` adds something after each one. */
-export function DocumentList({
+export function DocumentList<T extends CaseDocument>({
   documents,
   action,
 }: {
-  documents: CaseDocument[];
-  action?: (document: CaseDocument) => React.ReactNode;
+  documents: T[];
+  action?: (document: T) => React.ReactNode;
 }) {
   return (
     <ul className="divide-y">
@@ -56,8 +57,30 @@ export function DocumentList({
 export function CaseDocuments({ item }: { item: CaseDetails }) {
   const [toDelete, setToDelete] = useState<CaseDocument | null>(null);
   const deleteDocument = useDeleteDocument();
+  const addDocument = useAddDocument();
+  const [isAdding, setIsAdding] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const canDelete = item.review?.status !== "queued" && item.review?.status !== "in_progress";
   const cancelsReview = item.documents.length === 1 && item.review?.status === "pending";
+
+  const handleAdd = async (files: File[]) => {
+    const accepted = acceptPdfs(files, MAX_DOCUMENTS - item.documents.length);
+    if (accepted.length === 0) return;
+    setIsAdding(true);
+    let added = 0;
+    try {
+      for (const file of accepted) {
+        await addDocument.mutateAsync({ caseId: item.id, file });
+        added++;
+      }
+      toast.success(added === 1 ? "Document added" : `${added} documents added`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Failed to upload the document";
+      toast.error(added > 0 ? `Only ${added} of ${accepted.length} documents were added. ${reason}` : reason);
+    } finally {
+      setIsAdding(false);
+    }
+  };
 
   const handleDelete = async () => {
     if (!toDelete) return;
@@ -93,6 +116,29 @@ export function CaseDocuments({ item }: { item: CaseDetails }) {
               : undefined
           }
         />
+      )}
+
+      {item.canAddDocuments && (
+        <div>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            className="hidden"
+            aria-label="Add documents"
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = ""; // so the same file can be chosen again
+              handleAdd(files);
+            }}
+          />
+          <Button variant="outline" size="sm" disabled={isAdding} onClick={() => inputRef.current?.click()}>
+            <Plus className="mr-2 h-4 w-4" />
+            {isAdding ? "Uploading..." : "Add documents"}
+          </Button>
+          <p className="mt-1 text-xs text-muted-foreground">PDF files only, max 10MB each</p>
+        </div>
       )}
 
       <Dialog open={!!toDelete} onOpenChange={(open) => !open && setToDelete(null)}>

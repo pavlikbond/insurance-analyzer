@@ -34,6 +34,7 @@ export interface Case {
   bookingUrl?: string;
   /** Whether a review can be paid for right now. */
   canPay: boolean;
+  canAddDocuments: boolean;
 }
 
 export interface CaseDetails extends Case {

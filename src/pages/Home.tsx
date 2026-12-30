@@ -219,7 +219,7 @@ export function Home() {
             <Card className="border-primary">
               <CardHeader>
                 <CardTitle>Policy Review</CardTitle>
-                <CardDescription>A personal written review of one policy</CardDescription>
+                <CardDescription>A personal written review of one policy, in one PDF or several</CardDescription>
                 <div className="mt-4">
                   <span className="text-4xl font-bold">{reviewPrice}</span>
                   <span className="text-muted-foreground"> per policy</span>
