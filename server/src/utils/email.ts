@@ -10,6 +10,8 @@ const resend = new Resend(appConfig.resend.apiKey);
 // Get frontend origin from environment or default to Vite's default port
 const frontendOrigin = process.env.FRONTEND_ORIGIN || "http://localhost:5173";
 
+const SUPPORT_EMAIL = "support@vettedcoverage.com";
+
 // Email color constants - matching the app's design system
 // These match the CSS variables from src/index.css
 const EMAIL_COLORS = {
@@ -179,9 +181,15 @@ function renderEmailLayout(title: string, bodyHtml: string, cta?: { label: strin
  * Best-effort send to one person: logs failures but never throws (email must not break payment/delivery flows).
  * Returns whether the email was accepted for sending.
  */
-async function sendEmailSafely(to: string, subject: string, html: string, label: string): Promise<boolean> {
+async function sendEmailSafely(
+  to: string,
+  subject: string,
+  html: string,
+  label: string,
+  replyTo?: string
+): Promise<boolean> {
   try {
-    const { data, error } = await resend.emails.send({ from: appConfig.resend.from, to: [to], subject, html });
+    const { data, error } = await resend.emails.send({ from: appConfig.resend.from, to: [to], subject, html, replyTo });
     if (error) {
       console.error(`[Email] Failed to send ${label}`, error);
       return false;
@@ -194,30 +202,56 @@ async function sendEmailSafely(to: string, subject: string, html: string, label:
   }
 }
 
+/** Plain layout for the emails that sign-up triggers: Gmail put the designed ones in spam. `bodyHtml` as above. */
+function renderPlainEmail(title: string, bodyHtml: string): string {
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>${escapeHtml(title)}</title>
+      </head>
+      <body style="font-family: Georgia, serif; font-size: 16px; line-height: 1.6; color: ${EMAIL_COLORS.foreground}; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <p style="font-size: 20px; margin-top: 0;"><strong>Vetted Coverage</strong></p>
+        ${bodyHtml}
+        <p>Questions? Reply to this email or write to ${SUPPORT_EMAIL}.</p>
+        <p>The Vetted Coverage Team</p>
+      </body>
+    </html>
+  `;
+}
+
 /** The link that confirms a new account's email address. */
 export async function sendVerificationEmail(to: string, url: string): Promise<void> {
-  const html = renderEmailLayout(
+  const link = escapeHtml(url);
+  const html = renderPlainEmail(
     "Confirm your email",
-    `<p style="margin-top: 0;">Hi there,</p>
-     <p>Confirm this email address to finish creating your Vetted Coverage account, then sign in with your password.
-     The link works for 24 hours.</p>
-     <p>If you didn't sign up, ignore this email and don't open the link.</p>`,
-    { label: "Confirm email", url }
+    `<p>Hello,</p>
+        <p>Someone signed up at vettedcoverage.com with this email address. If it was you, open this link to confirm the
+        address, then sign in with your password:</p>
+        <p><a href="${link}">${link}</a></p>
+        <p>The link works for 24 hours.</p>
+        <p>If you didn't sign up, ignore this email and don't open the link.</p>
+        <p>About us: you upload your insurance policy, and a real person reviews it and writes up what they find in plain
+        English.</p>`
   );
-  await sendEmailSafely(to, "Confirm your email - Vetted Coverage", html, "email confirmation");
+  await sendEmailSafely(to, "Confirm your email for Vetted Coverage", html, "email confirmation", SUPPORT_EMAIL);
 }
 
 /** Sent instead of a confirmation link when someone signs up with an address that already has an account. */
 export async function sendExistingAccountEmail(to: string): Promise<void> {
-  const html = renderEmailLayout(
+  const link = escapeHtml(`${frontendOrigin}/signin`);
+  const html = renderPlainEmail(
     "You already have an account",
-    `<p style="margin-top: 0;">Hi there,</p>
-     <p>Someone just tried to sign up with this email address, but it already has a Vetted Coverage account. If it was
-     you, sign in instead. If you don't know the password, choose "Forgot password?" on the sign-in page to set your own.</p>
-     <p>If it wasn't you, you can ignore this email. Nothing has changed.</p>`,
-    { label: "Sign in", url: `${frontendOrigin}/signin` }
+    `<p>Hello,</p>
+        <p>Someone just tried to sign up at vettedcoverage.com with this email address, but it already has an account. If
+        it was you, sign in instead:</p>
+        <p><a href="${link}">${link}</a></p>
+        <p>If you don't know the password, choose "Forgot password?" on that page to set your own.</p>
+        <p>If it wasn't you, you can ignore this email. Nothing has changed.</p>`
   );
-  await sendEmailSafely(to, "You already have an account - Vetted Coverage", html, "existing account email");
+  await sendEmailSafely(to, "You already have an account - Vetted Coverage", html, "existing account email", SUPPORT_EMAIL);
 }
 
 /**

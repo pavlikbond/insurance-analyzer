@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { auth } from "../utils/auth";
 import { CLIENT_IP_HEADER, clientIp } from "../utils/client-ip.js";
+import { resolveConfirmationLink } from "../utils/confirmation-link.js";
 
 /**
  * Better Auth route handler for Fastify
@@ -8,6 +9,11 @@ import { CLIENT_IP_HEADER, clientIp } from "../utils/client-ip.js";
  * https://www.better-auth.com/docs/integrations/fastify
  */
 export async function authRoutes(fastify: FastifyInstance) {
+  // The short link in the confirmation email. It leads to better-auth's own route below, which does the confirming.
+  fastify.get<{ Params: { id: string } }>("/api/confirm/:id", async (request, reply) =>
+    reply.redirect(await resolveConfirmationLink(request.params.id))
+  );
+
   fastify.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, timestamp, boolean, uuid, uniqueIndex, check } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, boolean, integer, uuid, uniqueIndex, primaryKey, check } from "drizzle-orm/pg-core";
 
 export const ROLES = ["customer", "reviewer", "admin"] as const;
 export type Role = (typeof ROLES)[number];
@@ -101,6 +101,18 @@ export const roleChanges = pgTable("role_changes", {
   changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const ACCOUNT_EMAIL_KINDS = ["confirmation", "existing-account", "password-reset"] as const;
+export type AccountEmailKind = (typeof ACCOUNT_EMAIL_KINDS)[number];
+
+/** How many account emails an address was sent lately. Only utils/email-limits.ts uses it, and it deletes old rows. */
+export const accountEmailSends = pgTable("account_email_sends", {
+  recipientHash: text("recipient_hash").notNull(),
+  kind: text("kind", { enum: ACCOUNT_EMAIL_KINDS }).notNull(),
+  sendCount: integer("send_count").notNull(), // since windowStartedAt
+  windowStartedAt: timestamp("window_started_at").notNull(),
+  lastSentAt: timestamp("last_sent_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.recipientHash, table.kind] })]);
 
 // Export types
 export type User = typeof user.$inferSelect;

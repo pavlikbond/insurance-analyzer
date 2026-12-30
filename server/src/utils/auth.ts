@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm";
 import { user as userTable } from "../db/auth-schema.js";
 import { sendExistingAccountEmail, sendPasswordResetEmail, sendVerificationEmail } from "./email.js";
 import { CLIENT_IP_HEADER } from "./client-ip.js";
+import { shortenConfirmationUrl } from "./confirmation-link.js";
+import { allowAccountEmail } from "./email-limits.js";
 
 // Get frontend origin from environment or default to Vite's default port
 const frontendOrigin = process.env.FRONTEND_ORIGIN || "http://localhost:5173";
@@ -27,10 +29,11 @@ export const auth = betterAuth({
     requireEmailVerification: true,
     // Sign-up answers the same whether or not the address has an account; only its mailbox is told
     onExistingUserSignUp: async ({ user }) => {
-      await sendExistingAccountEmail(user.email);
+      if (await allowAccountEmail("existing-account", user.email)) await sendExistingAccountEmail(user.email);
     },
     sendResetPassword: async ({ user, url }) => {
       // This function is called by Better-Auth when a password reset is requested
+      if (!(await allowAccountEmail("password-reset", user.email))) return;
       await sendPasswordResetEmail(user.email, user.name || undefined, url);
     },
     resetPasswordTokenExpiresIn: 3600, // Token expires in 1 hour (3600 seconds)
@@ -50,7 +53,8 @@ export const auth = betterAuth({
     autoSignInAfterVerification: false,
     expiresIn: 24 * 60 * 60, // 24 hours, also stated in the email
     sendVerificationEmail: async ({ user, url }) => {
-      await sendVerificationEmail(user.email, url);
+      if (!(await allowAccountEmail("confirmation", user.email))) return;
+      await sendVerificationEmail(user.email, await shortenConfirmationUrl(url));
     },
   },
   socialProviders: {
