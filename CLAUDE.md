@@ -103,7 +103,8 @@ it was removed on purpose because it broke navigation and sign-in.
 - Resetting a password confirms the email and signs out every device.
 - Google can't be linked to an unverified password account.
 
-**Due dates** count business days, skipping weekends and US federal holidays (`business-days.ts`).
+**Due dates** count business days, skipping weekends and US federal holidays (`business-days.ts`). They are a target for
+reviewers, not a promise: customers are told "usually 3–5 business days" and never see the date.
 
 **Rate limits** use `clientIp`. On Render it reads `CF-Connecting-IP`, because clients can fake `X-Forwarded-For`.
 Confirmation, "you already have an account" and password reset emails are also limited per recipient: 1 a minute and 10 in

@@ -49,7 +49,7 @@ export function Cases() {
                   <TableHead>Case</TableHead>
                   <TableHead>Review</TableHead>
                   <TableHead className="hidden md:table-cell">Created</TableHead>
-                  <TableHead className="hidden md:table-cell">Expected / delivered</TableHead>
+                  <TableHead className="hidden md:table-cell">Delivered</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -78,9 +78,7 @@ export function Cases() {
                     <TableCell className="hidden md:table-cell">
                       {item.review?.completedAt
                         ? new Date(item.review.completedAt).toLocaleDateString()
-                        : item.review?.dueAt
-                          ? `by ${new Date(item.review.dueAt).toLocaleDateString()}`
-                          : "—"}
+                        : "—"}
                     </TableCell>
                   </TableRow>
                 ))}

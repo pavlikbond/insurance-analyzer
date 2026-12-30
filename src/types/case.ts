@@ -14,7 +14,6 @@ export interface CaseReview {
   status: ReviewStatus;
   requestedAt: string;
   paidAt?: string;
-  dueAt?: string;
   completedAt?: string;
   /** Only present once the review is delivered (status = completed). */
   assessment?: string;

@@ -284,14 +284,14 @@ export interface CaseEmailContext {
 }
 
 /** Customer: payment received, review queued. */
-export async function sendReviewReceivedEmail(ctx: CaseEmailContext & { dueAt: Date }): Promise<void> {
+export async function sendReviewReceivedEmail(ctx: CaseEmailContext): Promise<void> {
   const name = escapeHtml(ctx.customerName || "there");
   const html = renderEmailLayout(
     "We've received your policy",
     `<p style="margin-top: 0;">Hi ${name},</p>
      <p>Thanks for your payment. Your policy <strong>${escapeHtml(ctx.policyName)}</strong> is in our queue and a real
      insurance professional will review it personally.</p>
-     <p>You can expect your written review within <strong>3–5 business days</strong> (by ${escapeHtml(formatDate(ctx.dueAt))} at the latest).
+     <p>Your written review usually takes <strong>3–5 business days</strong>. If we need more information from you, it may take longer.
      We'll email you the moment it's ready, and you can also check progress any time in your account.</p>`,
     { label: "View your review", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );

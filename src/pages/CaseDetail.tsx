@@ -134,10 +134,10 @@ export function CaseDetail() {
         <Card>
           <CardHeader>
             <CardTitle>Progress</CardTitle>
-            {!isDelivered && review.dueAt && (
+            {!isDelivered && (
               <CardDescription>
-                We aim to deliver within 3–5 business days — by {new Date(review.dueAt).toLocaleDateString()} at the
-                latest. We'll email you when it's ready.
+                Usually 3–5 business days. If we need more information from you, it may take longer. We'll email you when
+                it's ready.
               </CardDescription>
             )}
             {isDelivered && review.completedAt && (

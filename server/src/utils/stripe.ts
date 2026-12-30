@@ -298,7 +298,7 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session): 
 
   // Emails are best-effort and never throw.
   if (kind === "review") {
-    await sendReviewReceivedEmail({ ...emailCtx, dueAt });
+    await sendReviewReceivedEmail(emailCtx);
     await sendNewReviewAdminEmail({ ...emailCtx, dueAt, phone: contact.contactPhone });
   } else {
     await sendCallPurchasedEmails({ ...emailCtx, bookingUrl: appConfig.callBookingUrl || undefined });
