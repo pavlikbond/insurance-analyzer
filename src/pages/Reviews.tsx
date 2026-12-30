@@ -13,7 +13,7 @@ export function Reviews() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold">My reviews</h1>
           <p className="text-muted-foreground mt-2">Your written policy reviews, kept safe alongside your policies</p>
@@ -48,8 +48,8 @@ export function Reviews() {
                 <TableRow>
                   <TableHead>Policy</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Requested</TableHead>
-                  <TableHead>Expected / delivered</TableHead>
+                  <TableHead className="hidden md:table-cell">Requested</TableHead>
+                  <TableHead className="hidden md:table-cell">Expected / delivered</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -59,12 +59,17 @@ export function Reviews() {
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => navigate(`/reviews/${review.id}`)}
                   >
-                    <TableCell className="font-medium">{review.policy?.originalFileName ?? "(deleted policy)"}</TableCell>
+                    <TableCell className="[overflow-wrap:anywhere] whitespace-normal font-medium">
+                      {review.policy?.originalFileName ?? "(deleted policy)"}
+                      <div className="text-xs font-normal text-muted-foreground md:hidden">
+                        Requested {new Date(review.requestedAt).toLocaleDateString()}
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <StatusChip status={review.status} />
                     </TableCell>
-                    <TableCell>{new Date(review.requestedAt).toLocaleDateString()}</TableCell>
-                    <TableCell>
+                    <TableCell className="hidden md:table-cell">{new Date(review.requestedAt).toLocaleDateString()}</TableCell>
+                    <TableCell className="hidden md:table-cell">
                       {review.completedAt
                         ? new Date(review.completedAt).toLocaleDateString()
                         : review.dueAt

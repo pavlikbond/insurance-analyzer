@@ -115,7 +115,7 @@ function InvitationsCard() {
               onChange={(e) => setEmail(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="invite-role">Role</Label>
             <Select value={role} onValueChange={(value) => setRole(value as StaffRole)}>
               <SelectTrigger id="invite-role" className="w-full sm:w-36">

@@ -56,7 +56,7 @@ export function Policies() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold">Policies</h1>
           <p className="text-muted-foreground mt-2">Your uploaded policies, stored securely</p>
@@ -90,10 +90,10 @@ export function Policies() {
               <TableHeader>
                 <TableRow>
                   <TableHead>File Name</TableHead>
-                  <TableHead>Coverage Period</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead>Review</TableHead>
-                  <TableHead>Uploaded</TableHead>
+                  <TableHead className="hidden lg:table-cell">Coverage Period</TableHead>
+                  <TableHead className="hidden lg:table-cell">Description</TableHead>
+                  <TableHead className="hidden lg:table-cell">Review</TableHead>
+                  <TableHead className="hidden lg:table-cell">Uploaded</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -104,24 +104,33 @@ export function Policies() {
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => handleRowClick(policy.id)}
                   >
-                    <TableCell className="font-medium">{policy.originalFileName}</TableCell>
-                    <TableCell>
+                    <TableCell className="[overflow-wrap:anywhere] whitespace-normal font-medium">
+                      {policy.originalFileName}
+                      <div className="mt-1 flex flex-wrap items-center gap-2 font-normal lg:hidden">
+                        {reviewByPolicy.get(policy.id) && <StatusChip status={reviewByPolicy.get(policy.id)!.status} />}
+                        <span className="text-xs text-muted-foreground">
+                          Uploaded {new Date(policy.uploadedAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell">
                       {new Date(policy.coverageStart).toLocaleDateString()}
                       {policy.coverageEnd && ` - ${new Date(policy.coverageEnd).toLocaleDateString()}`}
                     </TableCell>
-                    <TableCell className="max-w-[200px] truncate">{policy.description || "—"}</TableCell>
-                    <TableCell>
+                    <TableCell className="hidden max-w-[200px] truncate lg:table-cell">{policy.description || "—"}</TableCell>
+                    <TableCell className="hidden lg:table-cell">
                       {reviewByPolicy.get(policy.id) ? (
                         <StatusChip status={reviewByPolicy.get(policy.id)!.status} />
                       ) : (
                         <span className="text-muted-foreground">Not requested</span>
                       )}
                     </TableCell>
-                    <TableCell>{new Date(policy.uploadedAt).toLocaleDateString()}</TableCell>
+                    <TableCell className="hidden lg:table-cell">{new Date(policy.uploadedAt).toLocaleDateString()}</TableCell>
                     <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-label={`Delete ${policy.originalFileName}`}
                         onClick={(e) => handleDeleteClick(e, policy.id)}
                         className="hover:bg-destructive/10 hover:text-destructive"
                       >

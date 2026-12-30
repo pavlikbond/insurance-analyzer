@@ -136,7 +136,7 @@ export function Upload() {
                     <FormControl>
                       <div
                         className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
-                          dragActive ? "border-primary bg-primary/5" : "border-muted-foreground/25"
+                          dragActive ? "border-primary bg-primary/5" : "border-input"
                         }`}
                         onDragEnter={(e) => {
                           e.preventDefault();
@@ -388,9 +388,9 @@ export function Upload() {
           </Card>
 
           <Card className="border-primary/40 bg-primary/5">
-            <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
-                <ShieldCheck className="mt-1 h-5 w-5 text-primary" />
+                <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-primary" />
                 <div>
                   <p className="font-semibold">
                     Professional policy review{pricing ? ` — ${formatPrice(pricing.reviewPriceCents)}` : ""}

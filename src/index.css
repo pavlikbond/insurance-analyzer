@@ -58,7 +58,7 @@
   --accent-foreground: #7c1116;
   --destructive: #8f1218; /* a deeper shade, so errors differ from ordinary buttons */
   --border: #eaddde;
-  --input: #f7f1f1;
+  --input: #998486; /* field outlines: at least 3:1 on the page and on cards */
   --ring: #b3191f;
   --chart-1: #b3191f;
   --chart-2: #8f1218;
@@ -152,7 +152,7 @@
   --accent-foreground: #f6eded;
   --destructive: #c93a40;
   --border: #3a282a;
-  --input: #241718;
+  --input: #7d686a;
   --ring: #e8777b;
   --chart-1: #e8777b;
   --chart-2: #c93a40;
@@ -194,6 +194,11 @@
   b,
   strong {
     font-weight: 700;
+  }
+  /* The text cursor, and the browser's own checkboxes and radios */
+  :root {
+    accent-color: var(--primary);
+    caret-color: var(--primary);
   }
   ::selection {
     background: var(--primary);

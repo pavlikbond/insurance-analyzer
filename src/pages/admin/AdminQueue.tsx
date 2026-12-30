@@ -14,6 +14,19 @@ function isOverdue(item: AdminQueueItem): boolean {
   return item.status !== "completed" && !!item.dueAt && new Date(item.dueAt).getTime() < Date.now();
 }
 
+/** The delivery date once delivered, otherwise the due date, flagged when it has passed. */
+function DueDate({ item }: { item: AdminQueueItem }) {
+  const date = item.status === "completed" ? item.completedAt : item.dueAt;
+  if (!date) return "—";
+  const overdue = isOverdue(item);
+  return (
+    <span className={overdue ? "font-semibold text-destructive" : ""}>
+      {new Date(date).toLocaleDateString()}
+      {overdue && " (overdue)"}
+    </span>
+  );
+}
+
 export function AdminQueue() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>("todo");
@@ -58,10 +71,10 @@ export function AdminQueue() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Customer</TableHead>
-                  <TableHead>Policy</TableHead>
+                  <TableHead className="hidden md:table-cell">Policy</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Due</TableHead>
-                  <TableHead>Call</TableHead>
+                  <TableHead className="hidden md:table-cell">Due</TableHead>
+                  <TableHead className="hidden md:table-cell">Call</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -71,27 +84,26 @@ export function AdminQueue() {
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => navigate(`/admin/reviews/${item.id}`)}
                   >
-                    <TableCell>
+                    <TableCell className="[overflow-wrap:anywhere] whitespace-normal">
                       <div className="font-medium">{item.customerName || item.customerEmail}</div>
                       {item.customerName && <div className="text-xs text-muted-foreground">{item.customerEmail}</div>}
+                      <div className="mt-1 text-xs md:hidden">
+                        {item.policyName}
+                        <div>
+                          {item.status === "completed" ? "Delivered " : "Due "}
+                          <DueDate item={item} />
+                          {item.callPaid && " · Call paid"}
+                        </div>
+                      </div>
                     </TableCell>
-                    <TableCell className="max-w-[240px] truncate">{item.policyName}</TableCell>
+                    <TableCell className="hidden max-w-[240px] truncate md:table-cell">{item.policyName}</TableCell>
                     <TableCell>
                       <StatusChip status={item.status} />
                     </TableCell>
-                    <TableCell>
-                      {item.status === "completed" ? (
-                        item.completedAt ? new Date(item.completedAt).toLocaleDateString() : "—"
-                      ) : item.dueAt ? (
-                        <span className={isOverdue(item) ? "font-semibold text-destructive" : ""}>
-                          {new Date(item.dueAt).toLocaleDateString()}
-                          {isOverdue(item) && " (overdue)"}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
+                    <TableCell className="hidden md:table-cell">
+                      <DueDate item={item} />
                     </TableCell>
-                    <TableCell>{item.callPaid ? <Badge>Call paid</Badge> : "—"}</TableCell>
+                    <TableCell className="hidden md:table-cell">{item.callPaid ? <Badge>Call paid</Badge> : "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

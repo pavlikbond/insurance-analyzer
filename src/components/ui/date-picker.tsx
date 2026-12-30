@@ -65,7 +65,7 @@ export function DatePicker({
           disabled={disabled}
           data-empty={!value}
           className={cn(
-            "w-full justify-start text-left font-normal",
+            "w-full justify-start text-left text-base font-normal md:text-sm",
             !value && "text-placeholder-foreground",
             className
           )}

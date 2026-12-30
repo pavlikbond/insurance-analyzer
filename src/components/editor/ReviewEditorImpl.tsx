@@ -264,7 +264,7 @@ export default function ReviewEditorImpl({ value, onChange, label }: ReviewEdito
   const style = block?.type === heading ? String(block.attrs.level) : "0";
 
   return (
-    <div className="rounded-md border focus-within:ring-2 focus-within:ring-ring/50">
+    <div className="rounded-md border border-input focus-within:ring-2 focus-within:ring-ring/50">
       {/* top-16 keeps the toolbar below the page header while scrolling a long review */}
       <div className="sticky top-16 z-10 rounded-t-md border-b bg-background">
         <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-1 p-1">
@@ -281,7 +281,7 @@ export default function ReviewEditorImpl({ value, onChange, label }: ReviewEdito
               const level = Number(e.target.value);
               run(level ? setBlockType(heading, { level }) : setBlockType(paragraph));
             }}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
           >
             <option value="0">Normal text</option>
             <option value="1">Heading 1</option>
@@ -341,7 +341,7 @@ export default function ReviewEditorImpl({ value, onChange, label }: ReviewEdito
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setLinkUrl(null)}
-              className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2"
+              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-2"
             />
             <button type="submit" className="h-9 rounded-md border px-3 hover:bg-accent">
               {linkUrl.trim() ? "Apply" : "Remove link"}
