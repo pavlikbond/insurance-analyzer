@@ -33,6 +33,7 @@ vi.mock("../utils/ai-analysis.js", () => ({ runPolicyAnalysis: vi.fn(async () =>
 import { db } from "../db/index.js";
 import { user, type Role } from "../db/auth-schema.js";
 import { calls, cases, documents, humanReviews } from "../db/schema.js";
+import { runPolicyAnalysis } from "../utils/ai-analysis.js";
 import { adminPeopleRoutes } from "../routes/admin-people.js";
 import { adminReviewsRoutes } from "../routes/admin-reviews.js";
 import { casesRoutes } from "../routes/cases.js";
@@ -173,6 +174,61 @@ describe("adding documents", () => {
     expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409]);
     expect(await remaining(id)).toBe(MAX_DOCUMENTS);
     expect(commands(PutObjectCommand).length - commands(DeleteObjectCommand).length).toBe(1);
+  });
+});
+
+describe("adding documents after paying", () => {
+  const paidAt = new Date(Date.now() - 60 * 60 * 1000);
+  const earlier = () => db.update(documents).set({ uploadedAt: new Date(paidAt.getTime() - 1000) });
+
+  it.each(["queued", "in_progress"] as const)("works while the review is %s, and tells staff once per batch", async (status) => {
+    const own = await caseWith("customer", status);
+    await db.update(humanReviews).set({ paidAt });
+    await earlier();
+    expect((await view(own.id)).canAddDocuments).toBe(true);
+    expect((await upload(own.id, "customer", { name: "declarations.pdf" })).statusCode).toBe(201);
+    expect((await upload(own.id, "customer", { name: "endorsement.pdf" })).statusCode).toBe(201);
+
+    const sent = sendEmail.mock.calls.map(([email]) => email as { to: string[]; subject: string; html: string });
+    expect(sent.map((e) => e.to[0]).sort()).toEqual(["admin@example.com", "reviewer@example.com"]);
+    expect(sent[0].html).toContain(`/admin/reviews/${own.reviewId}`);
+    const seen = (await call("GET", `/api/admin/reviews/${own.reviewId}`, "reviewer")).json();
+    expect(seen.documents.map((d: { name: string; addedAfterPayment: boolean }) => [d.name, d.addedAfterPayment])).toEqual([
+      ["home.pdf", false], ["declarations.pdf", true], ["endorsement.pdf", true],
+    ]);
+    expect(seen.name).toBe("home.pdf and 2 more");
+  });
+
+  it("tells staff again when more is added later", async () => {
+    const own = await caseWith("customer", "queued");
+    await db.update(humanReviews).set({ paidAt });
+    await db.update(documents).set({ uploadedAt: new Date(paidAt.getTime() + 1000) });
+    await upload(own.id, "customer");
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays quiet before payment", async () => {
+    const own = await caseWith("customer", "pending");
+    expect((await upload(own.id, "customer")).statusCode).toBe(201);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it.each(["completed", "cancelled"] as const)("is refused once a paid review is %s", async (status) => {
+    const own = await caseWith("customer", status);
+    await db.update(humanReviews).set({ paidAt });
+    expect((await view(own.id)).canAddDocuments).toBe(false);
+    expect((await upload(own.id, "customer")).statusCode).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("gives the AI draft every document that wasn't deleted", async () => {
+    const own = await caseWith("customer", "queued");
+    await addDocument(own.id, "second.pdf");
+    const gone = await addDocument(own.id, "gone.pdf");
+    await db.update(documents).set({ isDeleted: true }).where(eq(documents.id, gone.id));
+    expect((await call("POST", `/api/admin/reviews/${own.reviewId}/ai-draft`, "reviewer")).statusCode).toBe(200);
+    const [read] = vi.mocked(runPolicyAnalysis).mock.calls.at(-1)!;
+    expect(read.map((d) => d.originalFileName)).toEqual(["home.pdf", "second.pdf"]);
   });
 });
 

@@ -199,7 +199,10 @@ export function AdminReviewDetail() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {review.documents.length > 0 ? (
-                <DocumentList documents={review.documents} />
+                <DocumentList
+                  documents={review.documents}
+                  action={(d) => d.addedAfterPayment && <Badge variant="secondary">Added later</Badge>}
+                />
               ) : (
                 <p className="text-muted-foreground">The customer deleted the documents.</p>
               )}

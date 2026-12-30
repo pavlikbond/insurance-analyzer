@@ -5,7 +5,13 @@ import { cases, documents, humanReviews, type Document } from "../db/schema.js";
 import type { Transaction } from "./roles.js";
 
 /** How many files a case can hold, not counting deleted ones. */
-export const MAX_DOCUMENTS = 1;
+export const MAX_DOCUMENTS = 10;
+
+/** Whether documents can still be added: not once the review is delivered, or was paid for and refunded. */
+export function takesDocuments(review: Pick<typeof humanReviews.$inferSelect, "status" | "paidAt"> | undefined): boolean {
+  if (!review) return true;
+  return review.status === "cancelled" ? !review.paidAt : review.status !== "completed";
+}
 
 /** Documents of each case, oldest first, including deleted ones. */
 export async function documentsByCase(caseIds: string[]): Promise<Map<string, Document[]>> {

@@ -93,15 +93,10 @@ function stripCodeFence(text: string): string {
   return out.trim();
 }
 
-/**
- * Download the policy PDF from S3, extract its text and ask the model for a Markdown analysis.
- * `context` is optional free text about the customer (e.g. intake answers) appended to the prompt.
- * Throws on any failure; callers decide how to surface it.
- */
-export async function runPolicyAnalysis(
-  document: Pick<Document, "s3Bucket" | "s3Key">,
-  context?: string
-): Promise<PolicyAnalysisResult> {
+type StoredDocument = Pick<Document, "s3Bucket" | "s3Key" | "originalFileName">;
+
+/** Text of a PDF in S3. Null if it has none, such as a scan. */
+async function readDocument(document: StoredDocument): Promise<string | null> {
   const s3Response = await s3Client.send(new GetObjectCommand({ Bucket: document.s3Bucket, Key: document.s3Key }));
   if (!s3Response.Body) {
     throw new Error("Failed to retrieve file from S3");
@@ -112,9 +107,30 @@ export async function runPolicyAnalysis(
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
 
-  const pdfData = await pdfParse(Buffer.concat(chunks));
-  const pdfText = pdfData.text;
-  if (!pdfText || pdfText.trim().length === 0) {
+  try {
+    const { text } = await pdfParse(Buffer.concat(chunks));
+    return text?.trim() ? text : null;
+  } catch (error) {
+    console.warn("[AI] Could not read a PDF", error);
+    return null;
+  }
+}
+
+/**
+ * Download the documents of a case from S3, extract their text and ask the model for a Markdown analysis.
+ * `context` is optional free text about the customer (e.g. intake answers) appended to the prompt.
+ * Documents without readable text are named at the top of the result, so the reviewer knows to read them.
+ * Throws if none can be read, or on any other failure; callers decide how to surface it.
+ */
+export async function runPolicyAnalysis(documents: StoredDocument[], context?: string): Promise<PolicyAnalysisResult> {
+  const readable: string[] = [];
+  const unreadable: string[] = [];
+  for (const document of documents) {
+    const text = await readDocument(document);
+    if (text) readable.push(`## Document: ${document.originalFileName}\n\n${text}`);
+    else unreadable.push(document.originalFileName);
+  }
+  if (readable.length === 0) {
     throw new Error("PDF appears to be empty or unreadable");
   }
 
@@ -129,7 +145,7 @@ export async function runPolicyAnalysis(
       },
       {
         role: "user",
-        content: `${ANALYSIS_PROMPT}${contextBlock}\n\n---\n\nInsurance Policy Document:\n\n${pdfText}`,
+        content: `${ANALYSIS_PROMPT}${contextBlock}\n\n---\n\nInsurance Policy Documents:\n\n${readable.join("\n\n---\n\n")}`,
       },
     ],
     temperature: 0.3,
@@ -141,5 +157,6 @@ export async function runPolicyAnalysis(
     throw new Error("OpenAI did not return a valid response");
   }
 
-  return { text: stripCodeFence(raw), tokensUsed: completion.usage?.total_tokens || 0, model: AI_MODEL };
+  const note = unreadable.length ? `**Not included, because no text could be read:** ${unreadable.join(", ")}\n\n` : "";
+  return { text: note + stripCodeFence(raw), tokensUsed: completion.usage?.total_tokens || 0, model: AI_MODEL };
 }
