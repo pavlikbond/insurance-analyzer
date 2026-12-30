@@ -2,7 +2,7 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import OpenAI from "openai";
 import pdfParse from "pdf-parse";
 import { appConfig } from "../config/index.js";
-import type { Contract } from "../db/schema.js";
+import type { Document } from "../db/schema.js";
 import { s3Client } from "./s3.js";
 
 const openai = new OpenAI({
@@ -99,10 +99,10 @@ function stripCodeFence(text: string): string {
  * Throws on any failure; callers decide how to surface it.
  */
 export async function runPolicyAnalysis(
-  contract: Pick<Contract, "s3Bucket" | "s3Key">,
+  document: Pick<Document, "s3Bucket" | "s3Key">,
   context?: string
 ): Promise<PolicyAnalysisResult> {
-  const s3Response = await s3Client.send(new GetObjectCommand({ Bucket: contract.s3Bucket, Key: contract.s3Key }));
+  const s3Response = await s3Client.send(new GetObjectCommand({ Bucket: document.s3Bucket, Key: document.s3Key }));
   if (!s3Response.Body) {
     throw new Error("Failed to retrieve file from S3");
   }

@@ -16,7 +16,7 @@ vi.mock("resend", () => ({
 
 import { db } from "../db/index.js";
 import { user, type Role } from "../db/auth-schema.js";
-import { humanReviews, reviewVersions } from "../db/schema.js";
+import { cases, humanReviews, reviewVersions } from "../db/schema.js";
 import { registerRoutes } from "../routes/index.js";
 
 type Session = { cookie: string; id: string };
@@ -25,6 +25,7 @@ let app: FastifyInstance;
 let admin: Session;
 let reviewer: Session;
 let customer: Session;
+let caseId: string;
 let reviewId: string;
 
 const call = (method: "GET" | "POST" | "PATCH", url: string, as: Session, payload?: object) =>
@@ -58,7 +59,7 @@ const deliver = () => call("POST", `/api/admin/reviews/${reviewId}/deliver`, rev
 const publish = (assessment: string, notify?: boolean, as = reviewer) =>
   call("POST", `/api/admin/reviews/${reviewId}/publish`, as, { assessment, notify });
 const adminView = async () => (await call("GET", `/api/admin/reviews/${reviewId}`, reviewer)).json();
-const customerView = async () => (await call("GET", `/api/reviews/${reviewId}`, customer)).json();
+const customerView = async () => (await call("GET", `/api/cases/${caseId}`, customer)).json().review;
 const row = async () => (await db.select().from(humanReviews).where(eq(humanReviews.id, reviewId)))[0];
 const versions = () => db.select().from(reviewVersions).orderBy(reviewVersions.version);
 const emails = () => sendEmail.mock.calls.map(([email]) => email as Email);
@@ -75,7 +76,8 @@ beforeEach(async () => {
   reviewer = await signUp("reviewer", "reviewer");
   customer = await signUp("customer");
   sendEmail.mockClear(); // the confirmation emails
-  [{ id: reviewId }] = await db.insert(humanReviews).values({ userId: customer.id, status: "queued" }).returning();
+  [{ id: caseId }] = await db.insert(cases).values({ userId: customer.id }).returning();
+  [{ id: reviewId }] = await db.insert(humanReviews).values({ caseId, status: "queued" }).returning();
 });
 
 describe("a delivered review", () => {
@@ -97,7 +99,7 @@ describe("a delivered review", () => {
     expect(view.assessment).toBe("First text");
     expect(view.assessmentUpdatedAt).toBeUndefined();
     expect(JSON.stringify(view)).not.toMatch(/Draft text|private/);
-    expect((await call("GET", "/api/reviews", customer)).body).not.toContain("Draft text");
+    expect((await call("GET", "/api/cases", customer)).body).not.toContain("Draft text");
     expect(await adminView()).toMatchObject({ assessment: "Draft text", publishedAssessment: "First text" });
     expect(sendEmail).not.toHaveBeenCalled();
     expect(await versions()).toHaveLength(1);

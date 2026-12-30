@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useUploadPolicy } from "@/hooks/usePolicies";
-import { useCreateReview, usePricing } from "@/hooks/useReviews";
+import { useAddDocument, usePricing, useReviewCheckout, useSaveCase } from "@/hooks/useCases";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -39,13 +38,14 @@ const requestSchema = z.object({
 type RequestForm = z.infer<typeof requestSchema>;
 
 export function Upload() {
-  const uploadPolicy = useUploadPolicy();
-  const createReview = useCreateReview();
+  const saveCase = useSaveCase();
+  const addDocument = useAddDocument();
+  const checkout = useReviewCheckout();
   const { data: pricing } = usePricing();
   const [dragActive, setDragActive] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
-  // If the upload succeeds but creating the review fails, don't upload the same file again on retry.
-  const uploadedRef = useRef<{ policyId: string; file: File; coverageStart: string } | null>(null);
+  // What an earlier attempt already did, so that trying again doesn't make a second case or upload the same file twice.
+  const progressRef = useRef<{ caseId?: string; uploaded?: File }>({});
 
   const form = useForm<RequestForm>({
     resolver: zodResolver(requestSchema),
@@ -62,7 +62,7 @@ export function Upload() {
   });
 
   const fileValue = form.watch("file");
-  const isBusy = uploadPolicy.isPending || createReview.isPending || isRedirecting;
+  const isBusy = saveCase.isPending || addDocument.isPending || checkout.isPending || isRedirecting;
 
   const acceptFile = (file: File) => {
     if (file.type !== "application/pdf") {
@@ -76,18 +76,12 @@ export function Upload() {
 
   const onSubmit = async (data: RequestForm) => {
     try {
-      let policyId: string;
-      const previous = uploadedRef.current;
-      if (previous && previous.file === data.file && previous.coverageStart === data.coverageStart) {
-        policyId = previous.policyId;
-      } else {
-        const uploaded = await uploadPolicy.mutateAsync({ file: data.file, coverageStart: data.coverageStart });
-        policyId = uploaded.policy.id;
-        uploadedRef.current = { policyId, file: data.file, coverageStart: data.coverageStart };
-      }
-
-      const result = await createReview.mutateAsync({
-        policyId,
+      const progress = progressRef.current;
+      // A different file needs a new case: the old one already holds the other file.
+      if (progress.uploaded && progress.uploaded !== data.file) progressRef.current = {};
+      const { id: caseId } = await saveCase.mutateAsync({
+        id: progressRef.current.caseId,
+        coverageStart: data.coverageStart,
         intake: {
           policyType: data.policyType as IntakeAnswers["policyType"],
           state: data.state,
@@ -99,10 +93,16 @@ export function Upload() {
         contactPhone: data.contactPhone,
         contactConsent: true,
       });
+      progressRef.current.caseId = caseId;
+      if (!progressRef.current.uploaded) {
+        await addDocument.mutateAsync({ caseId, file: data.file });
+        progressRef.current.uploaded = data.file;
+      }
+      const { checkoutUrl } = await checkout.mutateAsync(caseId);
 
       // Hand off to Stripe's hosted checkout.
       setIsRedirecting(true);
-      window.location.href = result.checkoutUrl;
+      window.location.href = checkoutUrl;
     } catch (error) {
       setIsRedirecting(false);
       toast.error(error instanceof Error ? error.message : "Something went wrong. Please try again.");
@@ -402,9 +402,9 @@ export function Upload() {
                 </div>
               </div>
               <Button type="submit" size="lg" disabled={isBusy} className="sm:min-w-48">
-                {uploadPolicy.isPending
+                {saveCase.isPending || addDocument.isPending
                   ? "Uploading..."
-                  : createReview.isPending || isRedirecting
+                  : checkout.isPending || isRedirecting
                     ? "Taking you to payment..."
                     : "Continue to payment"}
               </Button>

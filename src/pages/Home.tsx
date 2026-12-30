@@ -3,7 +3,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePricing } from "@/hooks/useReviews";
+import { usePricing } from "@/hooks/useCases";
 import { useUser } from "@/hooks/useUser";
 import { formatPrice } from "@/lib/format";
 import { homePath, isStaff } from "@/lib/roles";

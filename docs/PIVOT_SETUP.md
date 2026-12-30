@@ -47,7 +47,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 
 1. Sign up as a normal customer, open the link in the confirmation email and sign in. Go to **Request a review**, upload a PDF, answer the questionnaire, continue to payment.
 2. Pay with test card `4242 4242 4242 4242` (any future date, any CVC).
-3. You land on `/reviews/:id`. Status should be **In queue** with a due date (payment is applied by the webhook or the
+3. You land on `/cases/:id`. Status should be **In queue** with a due date (payment is applied by the webhook or the
    post-checkout sync, whichever arrives first). A confirmation email is sent, and reviewers and admins get a "new review" email.
 4. Sign in as a reviewer or admin. They land on the queue, and **Queue** is in the nav. Open the review, check the PDF link and the customer's answers,
    optionally click **Generate AI draft**, write the assessment, **Deliver to customer**.
@@ -62,8 +62,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 - To put the live site on `vettedcoverage.com`, follow [Connect the domain](DEPLOY.md#connect-the-domain) (DNS and HTTPS
   first, then Google, `FRONTEND_ORIGIN` and `BETTER_AUTH_URL`, and Stripe), then
   [Send email from the domain](DEPLOY.md#send-email-from-the-domain) (verify in Resend, then set `EMAIL_FROM`).
-- A policy uploaded but never paid for stays in the vault. There is no "attach review to existing policy" flow yet; the customer
-  restarts from **Request a review**.
+- A case that was never paid for stays under **Cases** with a "Pay" button until its documents are deleted.
 - Refunds/cancellations are handled in the Stripe dashboard; the app does not yet react to `charge.refunded` or set `cancelled`.
 - Two paid sessions for the same review (double payment) are both recorded in `payments`, but only the first moves the review forward.
-- `/api/policies` still exposes the old status values.
+- `documents` still has the status columns of the old AI product.

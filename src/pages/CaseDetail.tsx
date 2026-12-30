@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2, Circle, Download, ExternalLink, Loader2, Phone } from "lucide-react";
-import { useBuyCall, usePricing, useRestartCheckout, useReview, useSyncReview } from "@/hooks/useReviews";
+import { useCallCheckout, useCase, usePricing, useReviewCheckout, useSyncCase } from "@/hooks/useCases";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusChip } from "@/components/ui/status-chip";
 import { MarkdownContent } from "@/components/MarkdownContent";
+import { CaseDocuments } from "@/components/CaseDocuments";
 import { Disclaimer } from "@/components/Disclaimer";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -18,14 +19,15 @@ const STEPS: { key: string; label: string; reached: (s: ReviewStatus) => boolean
   { key: "done", label: "Review delivered", reached: (s) => s === "completed" },
 ];
 
-export function ReviewDetail() {
+export function CaseDetail() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: review, isLoading, refetch } = useReview(id);
+  const { data: item, isLoading, refetch } = useCase(id);
+  const review = item?.review;
   const { data: pricing } = usePricing();
-  const sync = useSyncReview();
-  const restartCheckout = useRestartCheckout();
-  const buyCall = useBuyCall();
+  const sync = useSyncCase();
+  const reviewCheckout = useReviewCheckout();
+  const buyCall = useCallCheckout();
   const [isExporting, setIsExporting] = useState(false);
   const syncedRef = useRef(false);
 
@@ -42,7 +44,7 @@ export function ReviewDetail() {
         .mutateAsync(id)
         .then((result) => {
           const isCall = searchParams.get("kind") === "call";
-          const paid = isCall ? result.callPaid : result.status !== "pending" && result.status !== "cancelled";
+          const paid = isCall ? result.callPaid : !!result.status && result.status !== "pending" && result.status !== "cancelled";
           const processing = isCall ? result.callProcessing : result.reviewProcessing;
           if (paid) toast.success("Payment received. Thank you!");
           else if (processing) toast.info("Your payment is being processed. We'll email you as soon as it's confirmed.");
@@ -66,10 +68,10 @@ export function ReviewDetail() {
   };
 
   const handleDownloadPdf = async () => {
-    if (!review?.assessment) return;
+    if (!item || !review?.assessment) return;
     setIsExporting(true);
     try {
-      const base = review.policy?.originalFileName.replace(/\.[^/.]+$/, "") ?? "policy";
+      const base = item.name.replace(/\.[^/.]+$/, "");
       // Loaded on demand to keep the PDF libraries out of the main bundle
       const { exportMarkdownToPDF } = await import("@/lib/pdf-export");
       await exportMarkdownToPDF(review.assessment, `${base}_review.pdf`);
@@ -81,55 +83,54 @@ export function ReviewDetail() {
   };
 
   if (isLoading) {
-    return <div className="py-8 text-center">Loading review...</div>;
+    return <div className="py-8 text-center">Loading case...</div>;
   }
-  if (!review) {
+  if (!item) {
     return (
       <div className="py-8 text-center">
-        <p className="mb-4 text-muted-foreground">Review not found</p>
-        <Link to="/reviews" className={cn(buttonVariants({ variant: "outline" }))}>
-          Back to reviews
+        <p className="mb-4 text-muted-foreground">Case not found</p>
+        <Link to="/cases" className={cn(buttonVariants({ variant: "outline" }))}>
+          Back to your cases
         </Link>
       </div>
     );
   }
 
-  const isPending = review.status === "pending";
-  const isDelivered = review.status === "completed";
+  const isDelivered = review?.status === "completed";
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <Link to="/reviews" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
+      <Link to="/cases" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
         <ArrowLeft className="mr-2 h-4 w-4" />
-        All reviews
+        All cases
       </Link>
 
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl sm:text-3xl font-bold">{review.policy?.originalFileName ?? "Policy review"}</h1>
-        <StatusChip status={review.status} />
+        <h1 className="text-2xl sm:text-3xl font-bold [overflow-wrap:anywhere]">{item.name}</h1>
+        {review && <StatusChip status={review.status} />}
       </div>
 
-      {isPending && (
+      {item.canPay && (
         <Card className="border-primary/40 bg-primary/5">
           <CardHeader>
             <CardTitle>Finish your payment to start your review</CardTitle>
             <CardDescription>
-              Your policy and answers are saved. Your review begins as soon as payment is complete.
+              Your documents and answers are saved. Your review begins as soon as payment is complete.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Button
               size="lg"
-              disabled={restartCheckout.isPending}
-              onClick={() => goToCheckout(() => restartCheckout.mutateAsync(review.id))}
+              disabled={reviewCheckout.isPending}
+              onClick={() => goToCheckout(() => reviewCheckout.mutateAsync(item.id))}
             >
-              {restartCheckout.isPending ? "Loading..." : `Pay ${pricing ? formatPrice(pricing.reviewPriceCents) : ""} securely`}
+              {reviewCheckout.isPending ? "Loading..." : `Pay ${pricing ? formatPrice(pricing.reviewPriceCents) : ""} securely`}
             </Button>
           </CardContent>
         </Card>
       )}
 
-      {!isPending && review.status !== "cancelled" && (
+      {review && review.status !== "pending" && review.status !== "cancelled" && (
         <Card>
           <CardHeader>
             <CardTitle>Progress</CardTitle>
@@ -163,7 +164,7 @@ export function ReviewDetail() {
         </Card>
       )}
 
-      {isDelivered && review.assessment && (
+      {review?.assessment && (
         <Card>
           <CardHeader className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
             <div>
@@ -198,10 +199,10 @@ export function ReviewDetail() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {review.callPaid ? (
-              review.bookingUrl ? (
+            {item.callPaid ? (
+              item.bookingUrl ? (
                 <a
-                  href={review.bookingUrl}
+                  href={item.bookingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={cn(buttonVariants({ size: "lg" }))}
@@ -218,7 +219,7 @@ export function ReviewDetail() {
               <Button
                 size="lg"
                 disabled={buyCall.isPending}
-                onClick={() => goToCheckout(() => buyCall.mutateAsync(review.id))}
+                onClick={() => goToCheckout(() => buyCall.mutateAsync(item.id))}
               >
                 {buyCall.isPending ? (
                   <>
@@ -236,39 +237,37 @@ export function ReviewDetail() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Your policy</CardTitle>
+          <CardTitle>Your documents</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          {review.policy && (
+          <CaseDocuments item={item} />
+          {item.coverageStart && (
             <p>
               <span className="text-muted-foreground">Coverage period: </span>
-              {new Date(review.policy.coverageStart).toLocaleDateString()}
-              {review.policy.coverageEnd && ` – ${new Date(review.policy.coverageEnd).toLocaleDateString()}`}
+              {new Date(item.coverageStart).toLocaleDateString()}
+              {item.coverageEnd && ` – ${new Date(item.coverageEnd).toLocaleDateString()}`}
             </p>
           )}
-          {review.pdfUrl && (
-            <a
-              href={review.pdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-            >
-              <Download className="mr-2 h-4 w-4" />
-              Open policy PDF
-            </a>
+          {!review && !item.canPay && (
+            <p>
+              No review was requested for this case.{" "}
+              <Link to="/upload" className="text-primary hover:underline">
+                Request a review
+              </Link>
+            </p>
           )}
-          {review.intake && (
+          {item.intake && (
             <div className="space-y-2 border-t pt-3">
               <p className="font-medium">What you told us</p>
               <dl className="grid gap-2 sm:grid-cols-[10rem_1fr]">
                 {(
                   [
-                    ["Policy type", review.intake.policyType],
-                    ["State", review.intake.state],
-                    ["Carrier", review.intake.carrier],
-                    ["Property / vehicle", review.intake.propertyDetails],
-                    ["Recent claims", review.intake.claimsHistory],
-                    ["Concerns", review.intake.concerns],
+                    ["Policy type", item.intake.policyType],
+                    ["State", item.intake.state],
+                    ["Carrier", item.intake.carrier],
+                    ["Property / vehicle", item.intake.propertyDetails],
+                    ["Recent claims", item.intake.claimsHistory],
+                    ["Concerns", item.intake.concerns],
                   ] as const
                 )
                   .filter(([, value]) => !!value)

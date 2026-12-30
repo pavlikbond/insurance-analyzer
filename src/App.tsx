@@ -18,11 +18,10 @@ import { SignUp } from "@/pages/auth/SignUp";
 import { ForgotPassword } from "@/pages/auth/ForgotPassword";
 import { ResetPassword } from "@/pages/auth/ResetPassword";
 import { Dashboard } from "@/pages/Dashboard";
-import { Policies } from "@/pages/Policies";
-import { PolicyDetail } from "@/pages/PolicyDetail";
+import { Cases } from "@/pages/Cases";
+import { CaseDetail } from "@/pages/CaseDetail";
+import { OldPolicyLink, OldReviewLink } from "@/pages/OldLinks";
 import { Upload } from "@/pages/Upload";
-import { Reviews } from "@/pages/Reviews";
-import { ReviewDetail } from "@/pages/ReviewDetail";
 import { AdminQueue } from "@/pages/admin/AdminQueue";
 import { AdminReviewDetail } from "@/pages/admin/AdminReviewDetail";
 import { AdminPeople } from "@/pages/admin/AdminPeople";
@@ -69,11 +68,14 @@ function AppRoutes() {
         >
           <Route element={<CustomerRoute />}>
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/policies" element={<Policies />} />
-            <Route path="/policies/:id" element={<PolicyDetail />} />
+            <Route path="/cases" element={<Cases />} />
+            <Route path="/cases/:id" element={<CaseDetail />} />
             <Route path="/upload" element={<Upload />} />
-            <Route path="/reviews" element={<Reviews />} />
-            <Route path="/reviews/:id" element={<ReviewDetail />} />
+            {/* Links from before cases existed, still in emails and open Stripe checkouts */}
+            <Route path="/policies" element={<Navigate to="/cases" replace />} />
+            <Route path="/policies/:id" element={<OldPolicyLink />} />
+            <Route path="/reviews" element={<Navigate to="/cases" replace />} />
+            <Route path="/reviews/:id" element={<OldReviewLink />} />
           </Route>
           <Route path="/admin" element={<Navigate to="/admin/reviews" replace />} />
           <Route

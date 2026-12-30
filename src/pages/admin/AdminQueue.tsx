@@ -71,7 +71,7 @@ export function AdminQueue() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Customer</TableHead>
-                  <TableHead className="hidden md:table-cell">Policy</TableHead>
+                  <TableHead className="hidden md:table-cell">Case</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="hidden md:table-cell">Due</TableHead>
                   <TableHead className="hidden md:table-cell">Call</TableHead>
@@ -88,7 +88,7 @@ export function AdminQueue() {
                       <div className="font-medium">{item.customerName || item.customerEmail}</div>
                       {item.customerName && <div className="text-xs text-muted-foreground">{item.customerEmail}</div>}
                       <div className="mt-1 text-xs md:hidden">
-                        {item.policyName}
+                        {item.name}
                         <div>
                           {item.status === "completed" ? "Delivered " : "Due "}
                           <DueDate item={item} />
@@ -96,7 +96,7 @@ export function AdminQueue() {
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="hidden max-w-[240px] truncate md:table-cell">{item.policyName}</TableCell>
+                    <TableCell className="hidden max-w-[240px] truncate md:table-cell">{item.name}</TableCell>
                     <TableCell>
                       <StatusChip status={item.status} />
                     </TableCell>
