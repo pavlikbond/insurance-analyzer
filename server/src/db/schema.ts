@@ -15,13 +15,6 @@ export const humanReviewStatusEnum = pgEnum("human_review_status", [
 ]);
 export const paymentStatusEnum = pgEnum("payment_status", ["pending", "succeeded", "failed", "refunded"]);
 export const paymentTypeEnum = pgEnum("payment_type", ["subscription", "human_review", "one_time", "call_addon"]);
-export const emailNotificationTypeEnum = pgEnum("email_notification_type", [
-  "analysis_ready",
-  "comparison_ready",
-  "human_review_ready",
-  "billing",
-]);
-export const emailNotificationStatusEnum = pgEnum("email_notification_status", ["pending", "sent", "failed"]);
 
 // User profiles table - extends better-auth user with app-specific fields
 export const userProfiles = pgTable("user_profiles", {
@@ -60,41 +53,6 @@ export const contracts = pgTable("policies", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-// Analyses table
-export const analyses = pgTable("analyses", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  contractId: uuid("contract_id")
-    .notNull()
-    .unique()
-    .references(() => contracts.id, { onDelete: "cascade" }),
-  aiModel: varchar("ai_model", { length: 100 }).notNull(),
-  aiTokensUsed: integer("ai_tokens_used").notNull(),
-  analysisResult: text("analysis_result").notNull(),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
-
-// Comparisons table
-export const comparisons = pgTable("comparisons", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  previousContractId: uuid("previous_contract_id")
-    .notNull()
-    .references(() => contracts.id, { onDelete: "cascade" }),
-  newContractId: uuid("new_contract_id")
-    .notNull()
-    .references(() => contracts.id, { onDelete: "cascade" }),
-  changesDetected: jsonb("changes_detected").notNull(),
-  summary: text("summary").notNull(),
-  aiModel: varchar("ai_model", { length: 100 }).notNull(),
-  aiTokensUsed: integer("ai_tokens_used").notNull(),
-  comparisonResult: text("comparison_result").notNull(),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
-
 // Human reviews table
 export const humanReviews = pgTable("human_reviews", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -102,8 +60,6 @@ export const humanReviews = pgTable("human_reviews", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   contractId: uuid("contract_id").references(() => contracts.id, { onDelete: "cascade" }),
-  analysisId: uuid("analysis_id").references(() => analyses.id, { onDelete: "cascade" }),
-  comparisonId: uuid("comparison_id").references(() => comparisons.id, { onDelete: "cascade" }),
   status: humanReviewStatusEnum("status").notNull().default("pending"),
   // Customer-provided context (property type, state, claims history, concerns, ...)
   intakeAnswers: jsonb("intake_answers"),
@@ -148,24 +104,6 @@ export const reviewVersions = pgTable(
   (table) => [unique().on(table.humanReviewId, table.version)]
 );
 
-// Subscriptions table
-export const subscriptions = pgTable("subscriptions", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: text("user_id")
-    .notNull()
-    .unique()
-    .references(() => user.id, { onDelete: "cascade" }),
-  stripeSubscriptionId: varchar("stripe_subscription_id", { length: 255 }).notNull().unique(),
-  stripeCustomerId: varchar("stripe_customer_id", { length: 255 }).notNull(),
-  status: subscriptionStatusEnum("status").notNull(),
-  plan: subscriptionPlanEnum("plan").notNull(),
-  currentPeriodStart: timestamp("current_period_start").notNull(),
-  currentPeriodEnd: timestamp("current_period_end").notNull(),
-  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
-
 // Payments table
 export const payments = pgTable("payments", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -182,37 +120,12 @@ export const payments = pgTable("payments", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-// Email notifications table
-export const emailNotifications = pgTable("email_notifications", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  type: emailNotificationTypeEnum("type").notNull(),
-  contractId: uuid("contract_id").references(() => contracts.id, { onDelete: "cascade" }),
-  analysisId: uuid("analysis_id").references(() => analyses.id, { onDelete: "cascade" }),
-  comparisonId: uuid("comparison_id").references(() => comparisons.id, { onDelete: "cascade" }),
-  resendEmailId: varchar("resend_email_id", { length: 255 }),
-  status: emailNotificationStatusEnum("status").notNull().default("pending"),
-  sentAt: timestamp("sent_at"),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
-
 // Export types
 export type UserProfile = typeof userProfiles.$inferSelect;
 export type NewUserProfile = typeof userProfiles.$inferInsert;
 export type Contract = typeof contracts.$inferSelect;
 export type NewContract = typeof contracts.$inferInsert;
-export type Analysis = typeof analyses.$inferSelect;
-export type NewAnalysis = typeof analyses.$inferInsert;
-export type Comparison = typeof comparisons.$inferSelect;
-export type NewComparison = typeof comparisons.$inferInsert;
 export type HumanReview = typeof humanReviews.$inferSelect;
 export type NewHumanReview = typeof humanReviews.$inferInsert;
-export type Subscription = typeof subscriptions.$inferSelect;
-export type NewSubscription = typeof subscriptions.$inferInsert;
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;
-export type EmailNotification = typeof emailNotifications.$inferSelect;
-export type NewEmailNotification = typeof emailNotifications.$inferInsert;
