@@ -119,8 +119,7 @@ Each AWS key belongs to its own IAM user that can only read, add and delete file
 
 ## Before real customers
 
-- Domain, then a verified Resend domain. Until then emails only reach the Resend account owner.
-- Email verification at sign-up (T31), which needs the Resend domain.
+- Email verification at sign-up (T31).
 - Live Stripe keys and webhook, and T19.
 - Final disclaimer wording (`src/components/Disclaimer.tsx`).
 - Restrict the Render database, which currently accepts connections from any address with the password.
