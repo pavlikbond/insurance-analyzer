@@ -127,7 +127,7 @@ export function Home() {
               },
               {
                 title: "Get your written review",
-                text: "Within 3–5 business days, a clear plain-English report lands in your inbox and your account.",
+                text: "Usually within 3–5 business days, a clear plain-English report lands in your inbox and your account.",
               },
               {
                 title: "Talk it through (optional)",
@@ -231,7 +231,7 @@ export function Home() {
                     "Personal review by a real insurance professional",
                     "Written report: coverage, exclusions, gaps and recommendations",
                     "Tailored to your property, claims history and concerns",
-                    "Delivered in 3–5 business days",
+                    "Usually delivered in 3–5 business days",
                     "Policy and report stored in your account",
                   ].map((feature) => (
                     <li key={feature} className="flex items-center gap-2">

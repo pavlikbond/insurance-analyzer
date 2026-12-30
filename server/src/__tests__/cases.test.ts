@@ -323,6 +323,8 @@ describe("who can reach a case", () => {
   it("shows customers no unfinished text, AI draft or internal notes", async () => {
     const own = await caseWith("customer", "in_progress");
     await db.update(humanReviews).set({ aiDraft: "Robot text", reviewerNotes: "Private note", assessmentDraft: "Draft edit" });
+    await db.update(humanReviews).set({ dueAt: new Date() });
+    expect(await view(own.id)).not.toHaveProperty("review.dueAt"); // a target for reviewers, not a promise
     const bodies = async () => JSON.stringify([await view(own.id), await list()]);
     expect(await bodies()).not.toMatch(/Secret until delivered|Robot text|Private note|Draft edit/);
     await db.update(humanReviews).set({ status: "completed" });

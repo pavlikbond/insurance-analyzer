@@ -47,7 +47,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 
 1. Sign up as a normal customer, open the link in the confirmation email and sign in. Go to **Request a review**, upload a PDF, answer the questionnaire, continue to payment.
 2. Pay with test card `4242 4242 4242 4242` (any future date, any CVC).
-3. You land on `/cases/:id`. Status should be **In queue** with a due date (payment is applied by the webhook or the
+3. You land on `/cases/:id`. Status should be **In queue** (payment is applied by the webhook or the
    post-checkout sync, whichever arrives first). A confirmation email is sent, and reviewers and admins get a "new review" email.
 4. Sign in as a reviewer or admin. They land on the queue, and **Queue** is in the nav. Open the review, check the PDF link and the customer's answers,
    optionally click **Generate AI draft**, write the assessment, **Deliver to customer**.

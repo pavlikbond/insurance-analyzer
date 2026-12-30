@@ -116,7 +116,6 @@ function toCustomerCase(found: Case, docs: Document[], review: Review | undefine
       status: review.status,
       requestedAt: review.requestedAt.toISOString(),
       paidAt: iso(review.paidAt),
-      dueAt: iso(review.dueAt),
       completedAt: iso(review.completedAt),
       // The written assessment is only exposed once the reviewer has delivered it.
       assessment: delivered ? (review.assessment ?? undefined) : undefined,

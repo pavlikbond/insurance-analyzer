@@ -103,9 +103,6 @@ export function Dashboard() {
                       <p className="truncate font-medium">{item.name}</p>
                       <p className="text-xs text-muted-foreground">
                         Created {new Date(item.createdAt).toLocaleDateString()}
-                        {item.review?.dueAt &&
-                          item.review.status !== "completed" &&
-                          ` · expected by ${new Date(item.review.dueAt).toLocaleDateString()}`}
                       </p>
                     </div>
                     {item.review && <StatusChip status={item.review.status} />}

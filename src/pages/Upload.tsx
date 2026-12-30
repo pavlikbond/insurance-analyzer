@@ -116,7 +116,7 @@ export function Upload() {
         <h1 className="text-3xl font-bold">Request a policy review</h1>
         <p className="text-muted-foreground mt-2">
           A real insurance professional will read your policy and send you a written review
-          {pricing ? ` within 3–5 business days` : ""}. The more you tell us, the more useful the review.
+          , usually within 3–5 business days. The more you tell us, the more useful the review.
         </p>
       </div>
 
