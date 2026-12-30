@@ -21,12 +21,12 @@ vi.mock("../middleware/auth.js", () => {
 vi.mock("../utils/ai-analysis.js", () => ({ runPolicyAnalysis: vi.fn() }));
 
 import { db } from "../db/index.js";
-import { contracts, humanReviews, payments } from "../db/schema.js";
+import { calls, cases, documents, humanReviews, payments } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
 import { appConfig } from "../config/index.js";
 import * as email from "../utils/email.js";
 import { stripe } from "../utils/stripe.js";
-import { reviewsRoutes } from "../routes/reviews.js";
+import { casesRoutes } from "../routes/cases.js";
 import { adminReviewsRoutes } from "../routes/admin-reviews.js";
 import { stripeWebhookRoutes } from "../routes/stripe-webhook.js";
 
@@ -124,7 +124,7 @@ function strayCheckout(like: string) {
 // ---- Helpers ----
 
 let app: FastifyInstance;
-let policyId: string;
+let caseId: string;
 
 const lastSession = () => [...sessions.keys()].at(-1)!;
 const post = (url: string, payload?: object) => app.inject({ method: "POST", url, ...(payload && { payload }) });
@@ -143,18 +143,14 @@ function webhook(type: string, object: object, secret = "whsec_dummy") {
 }
 const completed = (sessionId: string) => webhook("checkout.session.completed", { id: sessionId });
 
-const submitReview = () =>
-  post("/api/reviews", {
-    policyId,
-    intake: { policyType: "auto", state: "TX" },
-    contactPhone: "555-123-4567",
-    contactConsent: true,
-  });
+const submitReview = () => post(`/api/cases/${caseId}/checkout`);
+const allCalls = () => db.select().from(calls).orderBy(calls.createdAt);
 
 async function startReview() {
   const res = await submitReview();
-  expect(res.statusCode).toBe(201);
-  return { reviewId: res.json().reviewId as string, sessionId: lastSession() };
+  expect(res.statusCode).toBe(200);
+  const [{ id: reviewId }] = await db.select().from(humanReviews);
+  return { reviewId, sessionId: lastSession() };
 }
 
 async function paidReview() {
@@ -172,7 +168,7 @@ async function deliveredReview() {
 
 beforeAll(async () => {
   app = Fastify();
-  await app.register(reviewsRoutes);
+  await app.register(casesRoutes);
   await app.register(adminReviewsRoutes);
   await app.register(stripeWebhookRoutes);
 });
@@ -183,10 +179,11 @@ beforeEach(async () => {
   await db.delete(payments);
   await db.delete(user);
   await db.insert(user).values({ id: "u1", name: "Customer", email: "customer@example.com" });
-  [{ id: policyId }] = await db
-    .insert(contracts)
-    .values({ userId: "u1", fileName: "p.pdf", originalFileName: "p.pdf", s3Key: "k", s3Bucket: "b", fileSize: 1, coverageStart: "2026-01-01" })
-    .returning({ id: contracts.id });
+  [{ id: caseId }] = await db
+    .insert(cases)
+    .values({ userId: "u1", intakeAnswers: { policyType: "auto", state: "TX" }, contactPhone: "555-123-4567", contactConsent: true })
+    .returning({ id: cases.id });
+  await db.insert(documents).values({ caseId, fileName: "p.pdf", originalFileName: "p.pdf", s3Key: "k", s3Bucket: "b", fileSize: 1 });
 });
 
 afterEach(() => {
@@ -195,10 +192,10 @@ afterEach(() => {
 
 describe("starting a checkout", () => {
   it("re-uses the open checkout instead of creating a second payable one", async () => {
-    const { reviewId, sessionId } = await startReview();
-    const again = await post(`/api/reviews/${reviewId}/checkout`);
+    const { sessionId } = await startReview();
+    const again = await submitReview();
     expect(again.json().checkoutUrl).toBe(`https://checkout.test/${sessionId}`);
-    expect((await submitReview()).json().reviewId).toBe(reviewId);
+    expect(await db.select().from(humanReviews)).toHaveLength(1);
     expect(sessions.size).toBe(1);
   });
 
@@ -212,7 +209,7 @@ describe("starting a checkout", () => {
   it("closes the old checkout when the price changed", async () => {
     const { reviewId, sessionId } = await startReview();
     appConfig.reviewPriceCents = 30000;
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(200);
+    expect((await submitReview()).statusCode).toBe(200);
     expect(sessions.get(sessionId).status).toBe("expired");
     expect(sessions.get(lastSession()).amount_total).toBe(30000);
   });
@@ -224,7 +221,7 @@ describe("starting a checkout", () => {
       pay(sessionId);
       throw new Error("only open sessions can be expired");
     }) as any);
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(409);
+    expect((await submitReview()).statusCode).toBe(409);
     expect((await getReview(reviewId)).status).toBe("queued");
     expect(sessions.size).toBe(1);
   });
@@ -232,17 +229,17 @@ describe("starting a checkout", () => {
   it("starts a new checkout after the old one expired or no longer exists", async () => {
     const { reviewId, sessionId } = await startReview();
     sessions.get(sessionId).status = "expired";
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(200);
+    expect((await submitReview()).statusCode).toBe(200);
     expect(sessions.size).toBe(2);
     sessions.delete(lastSession());
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(200);
+    expect((await submitReview()).statusCode).toBe(200);
     expect(sessions.size).toBe(2);
   });
 
   it("applies a payment whose webhook hasn't arrived instead of charging again", async () => {
     const { reviewId, sessionId } = await startReview();
     pay(sessionId);
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(409);
+    expect((await submitReview()).statusCode).toBe(409);
     expect((await getReview(reviewId)).status).toBe("queued");
     expect(sessions.size).toBe(1);
   });
@@ -250,22 +247,73 @@ describe("starting a checkout", () => {
   it("refuses while a delayed payment is processing, and allows a retry once it failed", async () => {
     const { reviewId, sessionId } = await startReview();
     pay(sessionId, "processing");
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(409);
+    expect((await submitReview()).statusCode).toBe(409);
     sessions.get(sessionId).payment_intent.status = "requires_payment_method";
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(200);
+    expect((await submitReview()).statusCode).toBe(200);
     expect(sessions.size).toBe(2);
   });
 
-  it("sells a call again after the first one was refunded", async () => {
+  it("sells a call again after the first one was refunded, and keeps a record of both", async () => {
     const { reviewId } = await deliveredReview();
-    await post(`/api/reviews/${reviewId}/call-checkout`);
+    const buy = () => post(`/api/cases/${caseId}/call-checkout`);
+    const statuses = async () => (await allCalls()).map((c) => c.status);
+    expect((await buy()).statusCode).toBe(200);
+    expect((await buy()).statusCode).toBe(200); // the same unpaid call
     pay(lastSession());
     await completed(lastSession());
-    expect((await getReview(reviewId)).callPaidAt).not.toBeNull();
+    expect(await statuses()).toEqual(["paid"]);
+    expect((await buy()).statusCode).toBe(400);
     expect((await post(`/api/admin/reviews/${reviewId}/refund`, { kind: "call" })).json()).toEqual({ refunded: true });
-    expect((await getReview(reviewId)).callPaidAt).toBeNull();
-    expect((await post(`/api/reviews/${reviewId}/call-checkout`)).statusCode).toBe(200);
+    expect(await statuses()).toEqual(["refunded"]);
+    expect((await buy()).statusCode).toBe(200);
     expect(sessions.get(lastSession()).status).toBe("open");
+    pay(lastSession());
+    await completed(lastSession());
+    expect(await statuses()).toEqual(["refunded", "paid"]);
+    expect((await getReview(reviewId)).status).toBe("completed");
+  });
+
+  it("needs a document and the customer's answers", async () => {
+    await db.update(documents).set({ isDeleted: true });
+    expect((await submitReview()).statusCode).toBe(400);
+    await db.update(documents).set({ isDeleted: false });
+    await db.update(cases).set({ intakeAnswers: null });
+    expect((await submitReview()).statusCode).toBe(400);
+    expect(await db.select().from(humanReviews)).toEqual([]);
+  });
+
+  it("starts a new review after a cancelled one, but not after a delivered one", async () => {
+    const { reviewId } = await deliveredReview();
+    expect((await submitReview()).statusCode).toBe(409);
+    await db.update(humanReviews).set({ status: "cancelled" }).where(eq(humanReviews.id, reviewId));
+    expect((await submitReview()).statusCode).toBe(200);
+    expect(await db.select().from(humanReviews)).toHaveLength(2);
+  });
+});
+
+describe("checkouts opened before cases existed", () => {
+  // Their metadata has only a reviewId. The migration gave each call the id of its review.
+  const forget = (sessionId: string, kind: string, reviewId: string) => {
+    sessions.get(sessionId).metadata = { reviewId, kind, amountCents: String(sessions.get(sessionId).amount_total) };
+  };
+
+  it("still pays for the review", async () => {
+    const { reviewId, sessionId } = await startReview();
+    forget(sessionId, "review", reviewId);
+    pay(sessionId);
+    await completed(sessionId);
+    expect((await getReview(reviewId)).status).toBe("queued");
+  });
+
+  it("still pays for the call", async () => {
+    const { reviewId } = await deliveredReview();
+    await db.insert(calls).values({ id: reviewId, caseId });
+    await post(`/api/cases/${caseId}/call-checkout`);
+    forget(lastSession(), "call", reviewId);
+    pay(lastSession());
+    await completed(lastSession());
+    expect(await allCalls()).toMatchObject([{ id: reviewId, status: "paid" }]);
+    expect((await allPayments()).at(-1)).toMatchObject({ caseId, callId: reviewId, humanReviewId: null });
   });
 });
 
@@ -280,7 +328,7 @@ describe("receiving a payment", () => {
   it("applies a payment once, however often the event is delivered", async () => {
     const { reviewId, sessionId } = await paidReview();
     const { dueAt } = await getReview(reviewId);
-    await Promise.all([completed(sessionId), post(`/api/reviews/${reviewId}/sync`)]);
+    await Promise.all([completed(sessionId), post(`/api/cases/${caseId}/sync`)]);
     expect(await getReview(reviewId)).toMatchObject({ status: "queued", dueAt });
     expect(await allPayments()).toHaveLength(1);
     expect(email.sendReviewReceivedEmail).toHaveBeenCalledTimes(1);
@@ -319,7 +367,7 @@ describe("receiving a payment", () => {
     await completed(sessionId);
     expect((await getReview(reviewId)).status).toBe("pending");
     expect(email.sendAdminAlertEmail).toHaveBeenCalledTimes(1);
-    expect((await post(`/api/reviews/${reviewId}/checkout`)).statusCode).toBe(409);
+    expect((await submitReview()).statusCode).toBe(409);
   });
 
   it("compares our own currency when the customer paid in theirs", async () => {
@@ -354,7 +402,7 @@ describe("receiving a payment", () => {
 
   it("reports unpaid, processing and paid truthfully after checkout", async () => {
     const { reviewId, sessionId } = await startReview();
-    const sync = async () => (await post(`/api/reviews/${reviewId}/sync`)).json();
+    const sync = async () => (await post(`/api/cases/${caseId}/sync`)).json();
     expect(await sync()).toMatchObject({ status: "pending", reviewProcessing: false });
     pay(sessionId, "processing");
     expect(await sync()).toMatchObject({ status: "pending", reviewProcessing: true });
@@ -367,7 +415,7 @@ describe("receiving a payment", () => {
     pay(sessionId, "requires_payment_method");
     await webhook("checkout.session.async_payment_failed", { id: sessionId });
     expect(email.sendPaymentFailedEmail).toHaveBeenCalledTimes(1);
-    await post(`/api/reviews/${reviewId}/checkout`);
+    await submitReview();
     await webhook("checkout.session.async_payment_failed", { id: sessionId });
     expect(email.sendPaymentFailedEmail).toHaveBeenCalledTimes(1);
   });

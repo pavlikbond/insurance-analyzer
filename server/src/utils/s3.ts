@@ -1,9 +1,9 @@
 import { S3Client, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { appConfig } from "../config/index.js";
-import type { Contract } from "../db/schema.js";
+import type { Document } from "../db/schema.js";
 
-type StoredFile = Pick<Contract, "s3Bucket" | "s3Key">;
+type StoredFile = Pick<Document, "s3Bucket" | "s3Key">;
 
 export const s3Client = new S3Client({
   region: appConfig.aws.region,
@@ -13,13 +13,11 @@ export const s3Client = new S3Client({
   },
 });
 
-/** Presigned download URL (1 hour). Undefined if the policy was deleted or signing fails, so callers can leave the link out. */
-export async function getPolicyDownloadUrl(
-  policy: (StoredFile & Pick<Contract, "isDeleted">) | null
-): Promise<string | undefined> {
-  if (!policy || policy.isDeleted) return undefined;
+/** Presigned download URL (1 hour). Undefined if the document was deleted or signing fails, so callers can leave the link out. */
+export async function getDocumentUrl(document: StoredFile & Pick<Document, "isDeleted">): Promise<string | undefined> {
+  if (document.isDeleted) return undefined;
   try {
-    const command = new GetObjectCommand({ Bucket: policy.s3Bucket, Key: policy.s3Key });
+    const command = new GetObjectCommand({ Bucket: document.s3Bucket, Key: document.s3Key });
     return await getSignedUrl(s3Client, command, { expiresIn: 3600 });
   } catch (error) {
     console.error("[S3] Failed to create presigned URL", error);
@@ -27,7 +25,7 @@ export async function getPolicyDownloadUrl(
   }
 }
 
-/** Permanently deletes a policy's PDF. Succeeds if it is already gone, so a failed delete can be retried. */
-export async function deletePolicyFile(policy: StoredFile): Promise<void> {
-  await s3Client.send(new DeleteObjectCommand({ Bucket: policy.s3Bucket, Key: policy.s3Key }));
+/** Permanently deletes a document's PDF. Succeeds if it is already gone, so a failed delete can be retried. */
+export async function deleteDocumentFile(document: StoredFile): Promise<void> {
+  await s3Client.send(new DeleteObjectCommand({ Bucket: document.s3Bucket, Key: document.s3Key }));
 }

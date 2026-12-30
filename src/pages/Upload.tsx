@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { useUploadPolicy } from "@/hooks/usePolicies";
-import { useCreateReview, usePricing } from "@/hooks/useReviews";
+import { useAddDocument, useDeleteDocument, usePricing, useReviewCheckout, useSaveCase } from "@/hooks/useCases";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -14,14 +13,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DatePicker } from "@/components/ui/date-picker";
 import { Disclaimer } from "@/components/Disclaimer";
 import { Upload as UploadIcon, FileText, X, ShieldCheck } from "lucide-react";
+import { acceptPdfs, MAX_DOCUMENTS } from "@/lib/documents";
 import { formatPrice } from "@/lib/format";
 import { POLICY_TYPES, type IntakeAnswers } from "@/types/review";
 import { toast } from "sonner";
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-
 const requestSchema = z.object({
-  file: z.instanceof(File, { message: "Please select your policy PDF" }),
+  files: z.array(z.instanceof(File)).min(1, "Please select your policy PDF"),
   coverageStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Please choose the date your coverage started"),
   policyType: z.enum(POLICY_TYPES.map((t) => t.value) as [string, ...string[]], { message: "Please choose a policy type" }),
   state: z.string().trim().min(2, "Please enter the state the property or vehicle is in"),
@@ -39,17 +37,20 @@ const requestSchema = z.object({
 type RequestForm = z.infer<typeof requestSchema>;
 
 export function Upload() {
-  const uploadPolicy = useUploadPolicy();
-  const createReview = useCreateReview();
+  const saveCase = useSaveCase();
+  const addDocument = useAddDocument();
+  const deleteDocument = useDeleteDocument();
+  const checkout = useReviewCheckout();
   const { data: pricing } = usePricing();
   const [dragActive, setDragActive] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
-  // If the upload succeeds but creating the review fails, don't upload the same file again on retry.
-  const uploadedRef = useRef<{ policyId: string; file: File; coverageStart: string } | null>(null);
+  // What an earlier attempt already did, so that trying again doesn't make a second case or upload the same file twice.
+  const progressRef = useRef<{ caseId?: string; uploaded: Map<File, string> }>({ uploaded: new Map() });
 
   const form = useForm<RequestForm>({
     resolver: zodResolver(requestSchema),
     defaultValues: {
+      files: [],
       coverageStart: new Date().toISOString().split("T")[0],
       carrier: "",
       propertyDetails: "",
@@ -61,33 +62,21 @@ export function Upload() {
     },
   });
 
-  const fileValue = form.watch("file");
-  const isBusy = uploadPolicy.isPending || createReview.isPending || isRedirecting;
+  const files = form.watch("files");
+  const isBusy = form.formState.isSubmitting || isRedirecting;
 
-  const acceptFile = (file: File) => {
-    if (file.type !== "application/pdf") {
-      toast.error("Please upload a PDF file");
-    } else if (file.size > MAX_FILE_BYTES) {
-      toast.error("File size must be less than 10MB");
-    } else {
-      form.setValue("file", file, { shouldValidate: true });
-    }
+  const setFiles = (next: File[]) => form.setValue("files", next, { shouldValidate: true });
+  const addFiles = (chosen: Iterable<File>) => {
+    const accepted = acceptPdfs(chosen, MAX_DOCUMENTS - files.length);
+    if (accepted.length > 0) setFiles([...files, ...accepted]);
   };
 
   const onSubmit = async (data: RequestForm) => {
     try {
-      let policyId: string;
-      const previous = uploadedRef.current;
-      if (previous && previous.file === data.file && previous.coverageStart === data.coverageStart) {
-        policyId = previous.policyId;
-      } else {
-        const uploaded = await uploadPolicy.mutateAsync({ file: data.file, coverageStart: data.coverageStart });
-        policyId = uploaded.policy.id;
-        uploadedRef.current = { policyId, file: data.file, coverageStart: data.coverageStart };
-      }
-
-      const result = await createReview.mutateAsync({
-        policyId,
+      const progress = progressRef.current;
+      const { id: caseId } = await saveCase.mutateAsync({
+        id: progress.caseId,
+        coverageStart: data.coverageStart,
         intake: {
           policyType: data.policyType as IntakeAnswers["policyType"],
           state: data.state,
@@ -99,10 +88,22 @@ export function Upload() {
         contactPhone: data.contactPhone,
         contactConsent: true,
       });
+      progress.caseId = caseId;
+      // Removed files first, so that swapping one works at the limit too
+      for (const [file, documentId] of progress.uploaded) {
+        if (data.files.includes(file)) continue;
+        await deleteDocument.mutateAsync({ caseId, documentId });
+        progress.uploaded.delete(file);
+      }
+      for (const file of data.files) {
+        if (progress.uploaded.has(file)) continue;
+        progress.uploaded.set(file, (await addDocument.mutateAsync({ caseId, file })).id);
+      }
+      const { checkoutUrl } = await checkout.mutateAsync(caseId);
 
       // Hand off to Stripe's hosted checkout.
       setIsRedirecting(true);
-      window.location.href = result.checkoutUrl;
+      window.location.href = checkoutUrl;
     } catch (error) {
       setIsRedirecting(false);
       toast.error(error instanceof Error ? error.message : "Something went wrong. Please try again.");
@@ -114,8 +115,7 @@ export function Upload() {
       <div>
         <h1 className="text-3xl font-bold">Request a policy review</h1>
         <p className="text-muted-foreground mt-2">
-          A real insurance professional will read your policy and send you a written review
-          {pricing ? ` within 3–5 business days` : ""}. The more you tell us, the more useful the review.
+          A real insurance professional will read your policy and send you a written review, usually within 3–5 business days. The more you tell us, the more useful the review.
         </p>
       </div>
 
@@ -124,15 +124,15 @@ export function Upload() {
           <Card>
             <CardHeader>
               <CardTitle>1. Your policy</CardTitle>
-              <CardDescription>Upload the full policy PDF, including the declarations page and endorsements.</CardDescription>
+              <CardDescription>Upload the full policy, including the declarations page and endorsements. It can be one PDF or several.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
               <FormField
                 control={form.control}
-                name="file"
+                name="files"
                 render={() => (
                   <FormItem>
-                    <FormLabel>Policy PDF</FormLabel>
+                    <FormLabel>Policy documents</FormLabel>
                     <FormControl>
                       <div
                         className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${
@@ -153,50 +153,60 @@ export function Upload() {
                         onDrop={(e) => {
                           e.preventDefault();
                           setDragActive(false);
-                          if (e.dataTransfer.files?.[0]) acceptFile(e.dataTransfer.files[0]);
+                          addFiles(e.dataTransfer.files);
                         }}
                       >
-                        {fileValue ? (
-                          <div className="space-y-2">
-                            <FileText className="mx-auto h-12 w-12 text-primary" />
-                            <p className="font-medium">{fileValue.name}</p>
-                            <p className="text-sm text-muted-foreground">{(fileValue.size / 1024 / 1024).toFixed(2)} MB</p>
+                        <div className="space-y-2">
+                          <UploadIcon className="mx-auto h-12 w-12 text-muted-foreground" />
+                          <div>
+                            <label htmlFor="file-upload" className="cursor-pointer text-primary hover:underline">
+                              {files.length > 0 ? "Add more files" : "Click to upload"}
+                            </label>
+                            <span className="text-muted-foreground"> or drag and drop</span>
+                          </div>
+                          <p className="text-sm text-muted-foreground">
+                            PDF files only, max 10MB each, up to {MAX_DOCUMENTS} files
+                          </p>
+                          <input
+                            id="file-upload"
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              const chosen = [...(e.target.files ?? [])];
+                              e.target.value = ""; // so a removed file can be chosen again
+                              addFiles(chosen);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </FormControl>
+                    {files.length > 0 && (
+                      <ul className="divide-y rounded-lg border">
+                        {files.map((file, index) => (
+                          <li key={index} className="flex items-center justify-between gap-3 px-3 py-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <FileText className="h-5 w-5 shrink-0 text-primary" />
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium [overflow-wrap:anywhere]">{file.name}</p>
+                                <p className="text-xs text-muted-foreground">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                              </div>
+                            </div>
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
-                              onClick={() => {
-                                form.setValue("file", undefined as unknown as File);
-                                form.resetField("file");
-                              }}
+                              disabled={isBusy}
+                              aria-label={`Remove ${file.name}`}
+                              onClick={() => setFiles(files.filter((_, i) => i !== index))}
                             >
-                              <X className="mr-2 h-4 w-4" />
-                              Remove
+                              <X className="h-4 w-4" />
                             </Button>
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            <UploadIcon className="mx-auto h-12 w-12 text-muted-foreground" />
-                            <div>
-                              <label htmlFor="file-upload" className="cursor-pointer text-primary hover:underline">
-                                Click to upload
-                              </label>
-                              <span className="text-muted-foreground"> or drag and drop</span>
-                            </div>
-                            <p className="text-sm text-muted-foreground">PDF files only, max 10MB</p>
-                            <input
-                              id="file-upload"
-                              type="file"
-                              accept=".pdf"
-                              className="hidden"
-                              onChange={(e) => {
-                                if (e.target.files?.[0]) acceptFile(e.target.files[0]);
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </FormControl>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -402,9 +412,9 @@ export function Upload() {
                 </div>
               </div>
               <Button type="submit" size="lg" disabled={isBusy} className="sm:min-w-48">
-                {uploadPolicy.isPending
+                {saveCase.isPending || addDocument.isPending
                   ? "Uploading..."
-                  : createReview.isPending || isRedirecting
+                  : checkout.isPending || isRedirecting
                     ? "Taking you to payment..."
                     : "Continue to payment"}
               </Button>

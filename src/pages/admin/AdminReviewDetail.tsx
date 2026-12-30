@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, Download, Loader2, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, Loader2, Send, Sparkles } from "lucide-react";
 import {
   useAdminAiDraft,
   useAdminDeliver, useAdminPublish, useAdminRefund,
@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { StatusChip } from "@/components/ui/status-chip";
+import { DocumentList } from "@/components/CaseDocuments";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ReviewEditor } from "@/components/editor/ReviewEditor";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
@@ -166,9 +167,9 @@ export function AdminReviewDetail() {
       </Link>
 
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl sm:text-3xl font-bold">{review.policy?.originalFileName ?? "Review"}</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold [overflow-wrap:anywhere]">{review.name}</h1>
         <StatusChip status={review.status} />
-        {review.callPaidAt && <Badge>Call paid</Badge>}
+        {review.callPaid && <Badge>Call paid</Badge>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
@@ -194,28 +195,23 @@ export function AdminReviewDetail() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Policy</CardTitle>
+              <CardTitle>Documents</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              {review.policy && (
+              {review.documents.length > 0 ? (
+                <DocumentList
+                  documents={review.documents}
+                  action={(d) => d.addedAfterPayment && <Badge variant="secondary">Added later</Badge>}
+                />
+              ) : (
+                <p className="text-muted-foreground">The customer deleted the documents.</p>
+              )}
+              {review.coverageStart && (
                 <p>
                   <span className="text-muted-foreground">Coverage: </span>
-                  {new Date(review.policy.coverageStart).toLocaleDateString()}
-                  {review.policy.coverageEnd && ` – ${new Date(review.policy.coverageEnd).toLocaleDateString()}`}
+                  {new Date(review.coverageStart).toLocaleDateString()}
+                  {review.coverageEnd && ` – ${new Date(review.coverageEnd).toLocaleDateString()}`}
                 </p>
-              )}
-              {review.pdfUrl ? (
-                <a
-                  href={review.pdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  Open policy PDF
-                </a>
-              ) : (
-                <p className="text-muted-foreground">PDF link unavailable</p>
               )}
             </CardContent>
           </Card>
@@ -307,7 +303,7 @@ export function AdminReviewDetail() {
                     Refund review fee
                   </Button>
                 )}
-                {canRefund && review.callPaidAt && (
+                {canRefund && review.callPaid && (
                   <Button variant="outline" onClick={() => handleRefund("call")} disabled={refund.isPending}>
                     Refund call add-on
                   </Button>

@@ -14,7 +14,7 @@ async function sendBothKinds() {
   const email = await import("../utils/email.js");
   // The password reset email is sent separately from the rest
   await email.sendPasswordResetEmail("customer@example.com", "Sam", "https://example.com/reset");
-  await email.sendPaymentFailedEmail({ reviewId: "r1", policyName: "Home", customerEmail: "customer@example.com" });
+  await email.sendPaymentFailedEmail({ caseId: "c1", reviewId: "r1", policyName: "Home", customerEmail: "customer@example.com" });
   return send.mock.calls.map(([message]) => message.from);
 }
 

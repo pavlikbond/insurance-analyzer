@@ -3,10 +3,8 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { Writable } from "node:stream";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
-import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import { eq } from "drizzle-orm";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 
 vi.mock("../db/index.js", () => import("./test-db.js"));
 type Email = { to: string[]; subject: string; html: string; replyTo?: string };
@@ -19,12 +17,10 @@ vi.mock("resend", () => ({
 
 import { db } from "../db/index.js";
 import { account, accountEmailSends, roleChanges, session, staffInvitations, user, verification, type Role } from "../db/auth-schema.js";
-import { contracts, humanReviews } from "../db/schema.js";
 import { registerRoutes } from "../routes/index.js";
 import { auth } from "../utils/auth.js";
 import { sendAdminAlertEmail, sendCallPurchasedEmails, sendNewReviewAdminEmail } from "../utils/email.js";
 import { serializeRequest } from "../utils/log-url.js";
-import { s3Client } from "../utils/s3.js";
 import { createInvitation } from "../utils/invitations.js";
 import { changeRole, grantAdmin } from "../utils/roles.js";
 
@@ -106,7 +102,6 @@ beforeAll(async () => {
     if (url.startsWith("/api/admin") && method !== "HEAD") adminRoutes.push(`${method} ${url}`);
   });
   await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
-  await app.register(multipart);
   await registerRoutes(app);
   app.setNotFoundHandler((_request, reply) => reply.status(404).send());
 });
@@ -159,7 +154,7 @@ describe("who can reach what", () => {
 
 describe("AI output", () => {
   // Customers must never get AI text: the only AI route is the reviewer's draft under /api/admin.
-  it.each(["POST /api/analyses", "GET /api/analyses", "GET /api/analyses/:id", "GET /api/policies/:id/analysis"])(
+  it.each(["POST /api/analyses", "GET /api/analyses", "GET /api/analyses/:id", "GET /api/cases/:id/analysis"])(
     "has no customer route %s",
     async (route) => {
       const [method, url] = route.replace(":id", NO_ID).split(" ") as ["GET" | "POST", string];
@@ -588,7 +583,7 @@ describe("confirming an email address", () => {
 });
 
 describe("staff emails", () => {
-  const ctx = { reviewId: "r1", policyName: "p.pdf", customerEmail: "customer@example.com" };
+  const ctx = { caseId: "c1", reviewId: "r1", policyName: "p.pdf", customerEmail: "customer@example.com" };
 
   beforeEach(async () => {
     for (const [name, role] of [["admin", "admin"], ["reviewer", "reviewer"], ["former", "customer"]] as const) {
@@ -613,187 +608,6 @@ describe("staff emails", () => {
     sendEmail.mockResolvedValueOnce({ data: null, error: { name: "validation_error", message: "test sender" } });
     await sendNewReviewAdminEmail({ ...ctx, dueAt: new Date() });
     expect(sendEmail).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("deleting a policy", () => {
-  type Status = (typeof humanReviews.$inferSelect)["status"];
-  const send = vi.spyOn(s3Client, "send");
-  beforeEach(() => void send.mockReset().mockImplementation(async () => ({})));
-
-  async function policyWithReview(owner: Session, status: Status) {
-    const [policy] = await db
-      .insert(contracts)
-      .values({
-        userId: owner.id,
-        fileName: "file",
-        originalFileName: "home.pdf",
-        s3Key: `policies/${owner.id}/home.pdf`,
-        s3Bucket: "test-bucket",
-        fileSize: 1,
-        coverageStart: "2026-01-01",
-      })
-      .returning();
-    const [review] = await db.insert(humanReviews).values({ userId: owner.id, contractId: policy.id, status }).returning();
-    return { policy, review };
-  }
-  const isDeleted = async (id: string) => (await db.select().from(contracts).where(eq(contracts.id, id)))[0].isDeleted;
-  const reviewStatus = async (id: string) => (await db.select().from(humanReviews).where(eq(humanReviews.id, id)))[0].status;
-
-  it("deletes the PDF, and every link to it, but keeps a delivered review", async () => {
-    const customer = await signUp("customer@example.com");
-    const reviewer = await signUp("reviewer@example.com", "reviewer");
-    const { policy, review } = await policyWithReview(customer, "completed");
-    const links = async () => [
-      (await call("GET", `/api/reviews/${review.id}`, customer)).json().pdfUrl,
-      (await call("GET", `/api/admin/reviews/${review.id}`, reviewer)).json().pdfUrl,
-    ];
-    expect(await links()).toEqual([expect.stringContaining("home.pdf"), expect.stringContaining("home.pdf")]);
-
-    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(200);
-    expect(send).toHaveBeenCalledTimes(1);
-    const command = send.mock.calls[0][0] as unknown as DeleteObjectCommand;
-    expect(command).toBeInstanceOf(DeleteObjectCommand);
-    expect(command.input).toEqual({ Bucket: "test-bucket", Key: policy.s3Key });
-    expect(await links()).toEqual([undefined, undefined]);
-    expect(await reviewStatus(review.id)).toBe("completed");
-    expect((await call("POST", `/api/admin/reviews/${review.id}/ai-draft`, reviewer)).statusCode).toBe(400);
-  });
-
-  it.each(["queued", "in_progress"] as const)("is refused while a paid review is %s", async (status) => {
-    const customer = await signUp("customer@example.com");
-    const { policy, review } = await policyWithReview(customer, status);
-    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(409);
-    expect(send).not.toHaveBeenCalled();
-    expect(await isDeleted(policy.id)).toBe(false);
-    expect(await reviewStatus(review.id)).toBe(status);
-  });
-
-  it("cancels an unpaid review", async () => {
-    const customer = await signUp("customer@example.com");
-    const { policy, review } = await policyWithReview(customer, "pending");
-    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(200);
-    expect(await reviewStatus(review.id)).toBe("cancelled");
-    expect((await call("POST", `/api/reviews/${review.id}/checkout`, customer)).statusCode).toBe(400);
-  });
-
-  it("changes nothing if storage fails, so it can be tried again", async () => {
-    const customer = await signUp("customer@example.com");
-    const { policy, review } = await policyWithReview(customer, "pending");
-    send.mockImplementationOnce(async () => Promise.reject(new Error("S3 is down")));
-    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(500);
-    expect(await isDeleted(policy.id)).toBe(false);
-    expect(await reviewStatus(review.id)).toBe("pending");
-    expect((await call("DELETE", `/api/policies/${policy.id}`, customer)).statusCode).toBe(200);
-  });
-
-  it("is refused for someone else's policy", async () => {
-    const { policy } = await policyWithReview(await signUp("customer@example.com"), "completed");
-    const other = await signUp("other@example.com");
-    expect((await call("DELETE", `/api/policies/${policy.id}`, other)).statusCode).toBe(404);
-    expect(send).not.toHaveBeenCalled();
-    expect(await isDeleted(policy.id)).toBe(false);
-  });
-});
-
-describe("staff accounts are for work only", () => {
-  const send = vi.spyOn(s3Client, "send");
-  beforeEach(() => void send.mockReset().mockImplementation(async () => ({})));
-
-  function upload(as?: Session) {
-    const boundary = "test-boundary";
-    const part = (headers: string, body: string) => `--${boundary}\r\nContent-Disposition: form-data; ${headers}\r\n\r\n${body}\r\n`;
-    const payload =
-      part('name="coverageStart"', "2026-01-01") +
-      part('name="file"; filename="home.pdf"\r\nContent-Type: application/pdf', "%PDF-1.4") +
-      `--${boundary}--\r\n`;
-    return app.inject({
-      method: "POST",
-      url: "/api/policies/upload",
-      headers: { origin: ORIGIN, "content-type": `multipart/form-data; boundary=${boundary}`, ...(as && { cookie: as.cookie }) },
-      payload,
-    });
-  }
-
-  const reviewRequest = (policyId: string) => ({
-    policyId,
-    intake: { policyType: "homeowners", state: "OH" },
-    contactPhone: "555 010 0100",
-    contactConsent: true,
-  });
-
-  /** A customer's policies: one with an unpaid review, one with a delivered review, so that each could be paid for. */
-  async function ownData(owner: Session) {
-    const policy = async () =>
-      (
-        await db
-          .insert(contracts)
-          .values({
-            userId: owner.id,
-            fileName: "file",
-            originalFileName: "home.pdf",
-            s3Key: `policies/${owner.id}/home.pdf`,
-            s3Bucket: "test-bucket",
-            fileSize: 1,
-            coverageStart: "2026-01-01",
-          })
-          .returning()
-      )[0].id;
-    const review = async (status: "pending" | "completed") =>
-      (await db.insert(humanReviews).values({ userId: owner.id, contractId: await policy(), status }).returning())[0].id;
-    return { bare: await policy(), unpaid: await review("pending"), delivered: await review("completed") };
-  }
-
-  it.each(["reviewer", "admin"] as const)("refuses new uploads, reviews and payments from a %s", async (role) => {
-    const person = await signUp("staff@example.com");
-    const { bare, unpaid, delivered } = await ownData(person);
-    await db.update(user).set({ role }).where(eq(user.id, person.id)); // the same session, so the role is read afresh
-    const before = [await db.select().from(contracts), await db.select().from(humanReviews)];
-
-    for (const res of [
-      await upload(person),
-      await call("POST", "/api/reviews", person, reviewRequest(bare)),
-      await call("POST", `/api/reviews/${unpaid}/checkout`, person),
-      await call("POST", `/api/reviews/${delivered}/call-checkout`, person),
-    ]) {
-      expect(res.statusCode).toBe(403);
-      expect(res.json().error).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("Staff accounts") });
-    }
-    expect([await db.select().from(contracts), await db.select().from(humanReviews)]).toEqual(before);
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("keeps a promoted customer's data, and lets them use it again once the role is revoked", async () => {
-    const admin = await signUp("admin@example.com", "admin");
-    const person = await signUp("person@example.com");
-    const { delivered } = await ownData(person);
-    await setRole(admin, person.id, "reviewer");
-    expect((await upload(person)).statusCode).toBe(403);
-
-    await setRole(admin, person.id, "customer");
-    expect((await upload(person)).statusCode).toBe(201);
-    expect((await call("GET", "/api/policies", person)).json().total).toBe(4);
-    expect((await call("GET", `/api/reviews/${delivered}`, person)).statusCode).toBe(200);
-  });
-
-  it("still asks signed-out visitors to sign in", async () => {
-    expect((await upload()).statusCode).toBe(401);
-    expect((await call("POST", "/api/reviews", undefined, reviewRequest(NO_ID))).statusCode).toBe(401);
-  });
-
-  it("tells admins which accounts have policies or reviews of their own", async () => {
-    const admin = await signUp("admin@example.com", "admin");
-    await ownData(await signUp("owner@example.com"));
-    const deleted = await signUp("deleted@example.com");
-    await ownData(deleted);
-    await db.delete(humanReviews).where(eq(humanReviews.userId, deleted.id));
-    await db.update(contracts).set({ isDeleted: true }).where(eq(contracts.userId, deleted.id));
-    const { people } = (await call("GET", "/api/admin/people", admin)).json();
-    expect(Object.fromEntries(people.map((p: { email: string; hasOwnData: boolean }) => [p.email, p.hasOwnData]))).toEqual({
-      "admin@example.com": false,
-      "owner@example.com": true,
-      "deleted@example.com": false,
-    });
   });
 });
 

@@ -3,7 +3,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePricing } from "@/hooks/useReviews";
+import { usePricing } from "@/hooks/useCases";
 import { useUser } from "@/hooks/useUser";
 import { formatPrice } from "@/lib/format";
 import { homePath, isStaff } from "@/lib/roles";
@@ -127,7 +127,7 @@ export function Home() {
               },
               {
                 title: "Get your written review",
-                text: "Within 3–5 business days, a clear plain-English report lands in your inbox and your account.",
+                text: "Usually within 3–5 business days, a clear plain-English report lands in your inbox and your account.",
               },
               {
                 title: "Talk it through (optional)",
@@ -219,7 +219,7 @@ export function Home() {
             <Card className="border-primary">
               <CardHeader>
                 <CardTitle>Policy Review</CardTitle>
-                <CardDescription>A personal written review of one policy</CardDescription>
+                <CardDescription>A personal written review of one policy, in one PDF or several</CardDescription>
                 <div className="mt-4">
                   <span className="text-4xl font-bold">{reviewPrice}</span>
                   <span className="text-muted-foreground"> per policy</span>
@@ -231,7 +231,7 @@ export function Home() {
                     "Personal review by a real insurance professional",
                     "Written report: coverage, exclusions, gaps and recommendations",
                     "Tailored to your property, claims history and concerns",
-                    "Delivered in 3–5 business days",
+                    "Usually delivered in 3–5 business days",
                     "Policy and report stored in your account",
                   ].map((feature) => (
                     <li key={feature} className="flex items-center gap-2">
