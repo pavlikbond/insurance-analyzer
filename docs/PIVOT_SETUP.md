@@ -58,7 +58,7 @@ stripe listen --forward-to localhost:3001/api/stripe/webhook
 ## 5. Known limits / follow-ups
 
 - Compliance wording is a placeholder (`src/components/Disclaimer.tsx`, marked `TODO(owner)`).
-- Emails are sent from `onboarding@resend.dev`, which only reaches the Resend account owner, until `EMAIL_FROM` is set.
+- Without `EMAIL_FROM`, emails are sent from `onboarding@resend.dev`, which only reaches the Resend account owner. The live app sets it to an address on `vettedcoverage.com`.
 - To put the live site on `vettedcoverage.com`, follow [Connect the domain](DEPLOY.md#connect-the-domain) (DNS and HTTPS
   first, then Google, `FRONTEND_ORIGIN` and `BETTER_AUTH_URL`, and Stripe), then
   [Send email from the domain](DEPLOY.md#send-email-from-the-domain) (verify in Resend, then set `EMAIL_FROM`).
