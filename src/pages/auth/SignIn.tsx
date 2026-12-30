@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { signIn, authClient } from "@/lib/auth-client";
+import { LegalConsent } from "@/components/LegalConsent";
 import { useReturnPath } from "@/hooks/useReturnPath";
 import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
@@ -119,7 +120,7 @@ export function SignIn() {
   };
 
   return (
-    <div className="flex items-center justify-center px-6" style={{ height: "calc(100vh - 4rem)" }}>
+    <div className="flex items-center justify-center px-6 py-8" style={{ minHeight: "calc(100vh - 4rem)" }}>
       <Card className="w-full max-w-lg">
         <CardHeader>
           <CardTitle className="text-3xl font-bold">Sign In</CardTitle>
@@ -242,6 +243,7 @@ export function SignIn() {
               Sign up
             </Link>
           </div>
+          <LegalConsent action="continuing" />
         </CardContent>
       </Card>
     </div>
