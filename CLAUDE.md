@@ -66,8 +66,8 @@ it was removed on purpose because it broke navigation and sign-in.
 **Roles**: `customer`, `reviewer`, `admin`, stored in `user.role`.
 - Reviewers handle the whole queue. Only admins refund and manage people.
 - The role is read from the database on every request, so removing it takes effect immediately.
-- Staff are invited from the People page. There is no admin email list in the settings: sign-up doesn't verify emails, so
-  anyone could register a listed address. Only the first admin needs `admin:grant`.
+- Staff are invited from the People page. There is no admin email list in the settings: an account can
+  be registered with a listed address before its owner does. Only the first admin needs `admin:grant`.
 - Staff accounts are for work only. They're redirected from the customer pages, and customer routes that upload, request
   or pay use `requireCustomer`. Their own policies and reviews are kept for if the role is removed.
 - Every `/api/admin` route must use `requireReviewer` or `requireAdmin`, and be listed in `access.test.ts`.
@@ -79,7 +79,12 @@ it was removed on purpose because it broke navigation and sign-in.
   while a paid review is queued or in progress, and cancels an unpaid one.
 - Get links from `getPolicyDownloadUrl`, which refuses deleted policies.
 
-**Accounts**: resetting a password signs out every device. Google can't be linked to an unverified password account.
+**Accounts**
+- Password accounts must confirm their email before signing in. Google accounts don't need to.
+- Opening the confirmation link doesn't sign in: the password is still asked for, so nobody ends up using an account that
+  someone else registered with their address.
+- Resetting a password confirms the email and signs out every device.
+- Google can't be linked to an unverified password account.
 
 **Due dates** count business days, skipping weekends and US federal holidays (`business-days.ts`).
 
@@ -119,7 +124,6 @@ Each AWS key belongs to its own IAM user that can only read, add and delete file
 
 ## Before real customers
 
-- Email verification at sign-up (T31).
 - Live Stripe keys and webhook, and T19.
 - Final disclaimer wording (`src/components/Disclaimer.tsx`).
 - Restrict the Render database, which currently accepts connections from any address with the password.

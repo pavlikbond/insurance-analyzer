@@ -194,6 +194,32 @@ async function sendEmailSafely(to: string, subject: string, html: string, label:
   }
 }
 
+/** The link that confirms a new account's email address. */
+export async function sendVerificationEmail(to: string, url: string): Promise<void> {
+  const html = renderEmailLayout(
+    "Confirm your email",
+    `<p style="margin-top: 0;">Hi there,</p>
+     <p>Confirm this email address to finish creating your Vetted Coverage account, then sign in with your password.
+     The link works for 24 hours.</p>
+     <p>If you didn't sign up, ignore this email and don't open the link.</p>`,
+    { label: "Confirm email", url }
+  );
+  await sendEmailSafely(to, "Confirm your email - Vetted Coverage", html, "email confirmation");
+}
+
+/** Sent instead of a confirmation link when someone signs up with an address that already has an account. */
+export async function sendExistingAccountEmail(to: string): Promise<void> {
+  const html = renderEmailLayout(
+    "You already have an account",
+    `<p style="margin-top: 0;">Hi there,</p>
+     <p>Someone just tried to sign up with this email address, but it already has a Vetted Coverage account. If it was
+     you, sign in instead. If you don't know the password, choose "Forgot password?" on the sign-in page to set your own.</p>
+     <p>If it wasn't you, you can ignore this email. Nothing has changed.</p>`,
+    { label: "Sign in", url: `${frontendOrigin}/signin` }
+  );
+  await sendEmailSafely(to, "You already have an account - Vetted Coverage", html, "existing account email");
+}
+
 /**
  * Emails everyone who currently has one of these roles. Each gets their own email, so they don't see each other's
  * addresses, and one that can't be delivered doesn't stop the rest.

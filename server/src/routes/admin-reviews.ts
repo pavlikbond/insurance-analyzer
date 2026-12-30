@@ -77,16 +77,16 @@ async function latestVersion(tx: Transaction, reviewId: string) {
 /** Published versions of a review, newest first. */
 async function listVersions(reviewId: string) {
   const rows = await db
-    .select({ version: reviewVersions, publisher: user.name })
+    .select({ version: reviewVersions, publisher: user.name, publisherEmail: user.email })
     .from(reviewVersions)
     .leftJoin(user, eq(reviewVersions.publishedBy, user.id))
     .where(eq(reviewVersions.humanReviewId, reviewId))
     .orderBy(desc(reviewVersions.version));
-  return rows.map(({ version, publisher }) => ({
+  return rows.map(({ version, publisher, publisherEmail }) => ({
     version: version.version,
     assessment: version.assessment,
     publishedAt: version.publishedAt.toISOString(),
-    publishedBy: publisher ?? undefined,
+    publishedBy: publisher || publisherEmail || undefined,
   }));
 }
 

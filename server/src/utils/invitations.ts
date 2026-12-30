@@ -110,8 +110,8 @@ export async function lookUpInvitation(token: string): Promise<{ email: string; 
 /**
  * Accepts an invitation for the signed-in account.
  *
- * Sign-up doesn't verify emails, so someone else may have registered the invited address first, with a password they
- * know. Two rules keep them out:
+ * Someone else may have registered the invited address first, with a password they know, and its owner may have opened
+ * the confirmation link. Two rules keep them out:
  * - If the account has a password, the person holding the link must prove they know it. If it isn't theirs, they first
  *   have to replace it with "Forgot password", which goes to the invited mailbox. This also covers signing in through
  *   Google to an account that has somebody else's password.

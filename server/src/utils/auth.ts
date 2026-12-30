@@ -2,7 +2,9 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { db } from "../db/index";
 import { appConfig } from "../config/index";
-import { sendPasswordResetEmail } from "./email.js";
+import { eq } from "drizzle-orm";
+import { user as userTable } from "../db/auth-schema.js";
+import { sendExistingAccountEmail, sendPasswordResetEmail, sendVerificationEmail } from "./email.js";
 import { CLIENT_IP_HEADER } from "./client-ip.js";
 
 // Get frontend origin from environment or default to Vite's default port
@@ -21,6 +23,12 @@ export const auth = betterAuth({
     enabled: true,
     // Minimum password length - matches frontend validation
     minPasswordLength: 8,
+    // Signing up gives no session. Google accounts aren't affected: Google has already verified the address.
+    requireEmailVerification: true,
+    // Sign-up answers the same whether or not the address has an account; only its mailbox is told
+    onExistingUserSignUp: async ({ user }) => {
+      await sendExistingAccountEmail(user.email);
+    },
     sendResetPassword: async ({ user, url }) => {
       // This function is called by Better-Auth when a password reset is requested
       await sendPasswordResetEmail(user.email, user.name || undefined, url);
@@ -28,6 +36,22 @@ export const auth = betterAuth({
     resetPasswordTokenExpiresIn: 3600, // Token expires in 1 hour (3600 seconds)
     // Sign out every device, so someone who knew the old password doesn't stay signed in
     revokeSessionsOnPasswordReset: true,
+    // The reset link went to the mailbox, so using it proves the address is theirs
+    onPasswordReset: async ({ user }) => {
+      await db.update(userTable).set({ emailVerified: true }).where(eq(userTable.id, user.id));
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    // On sign-in the web app asks for the link itself, because only it knows which page to return to
+    sendOnSignIn: false,
+    // Someone else may have registered this address with a password they know. Asking for the password after the link
+    // is opened means its owner can't end up using that account without noticing.
+    autoSignInAfterVerification: false,
+    expiresIn: 24 * 60 * 60, // 24 hours, also stated in the email
+    sendVerificationEmail: async ({ user, url }) => {
+      await sendVerificationEmail(user.email, url);
+    },
   },
   socialProviders: {
     google: {

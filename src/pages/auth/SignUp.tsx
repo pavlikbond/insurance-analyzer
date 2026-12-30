@@ -4,8 +4,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signUp, authClient } from "@/lib/auth-client";
 import { signUpSchema } from "@/lib/validation";
+import { CheckEmail } from "@/components/CheckEmail";
 import { LegalConsent } from "@/components/LegalConsent";
 import { useReturnPath } from "@/hooks/useReturnPath";
+import { emailConfirmedUrl } from "@/lib/email-confirmation";
 import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +23,7 @@ export function SignUp() {
   const { state } = useLocation();
   const returnPath = useReturnPath();
   const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -37,18 +40,20 @@ export function SignUp() {
     setError(null);
     setIsLoading(true);
 
-    // No callbackURL: it would force a full page load. GuestRoute opens the return path once the session updates.
+    // Signing up doesn't sign in: the email has to be confirmed first. callbackURL is where the link in it leads.
     const { error: signUpError } = await signUp.email(
       {
         email: data.email,
         password: data.password,
         name: "", // not asked for, but the auth library requires the field
+        callbackURL: emailConfirmedUrl(returnPath),
       },
       {
         onRequest: () => {
           setIsLoading(true);
         },
         onSuccess: () => {
+          setSentTo(data.email);
           setIsLoading(false);
         },
         onError: (ctx) => {
@@ -84,6 +89,8 @@ export function SignUp() {
       setIsGoogleLoading(false);
     }
   };
+
+  if (sentTo) return <CheckEmail email={sentTo} returnPath={returnPath} onBack={() => setSentTo(null)} />;
 
   return (
     <div className="flex items-center justify-center px-6 py-8" style={{ minHeight: "calc(100vh - 4rem)" }}>
