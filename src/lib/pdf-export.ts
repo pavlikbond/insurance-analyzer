@@ -19,8 +19,8 @@ const PAGE_WIDTH = 210; // A4, mm
 const PAGE_HEIGHT = 297;
 const MARGIN = 20;
 const HEADING_SIZES = [21, 18, 15.5, 14, 13, 13];
-const BODY_SIZE = 13; // Cormorant's letters are small for their size
-const BRAND_FONT = "CormorantGaramond";
+const BODY_SIZE = 13; // Garamond's letters are small for their size
+const BRAND_FONT = "EBGaramond";
 const FONT_URLS = { normal: normalUrl, bold: boldUrl, italic: italicUrl, bolditalic: boldItalicUrl };
 
 /** Font style name to the font file, base64 encoded */
