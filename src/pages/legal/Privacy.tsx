@@ -7,7 +7,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <ul>
         <li>
-          <strong>Account details:</strong> your name, email address and password (stored only as a hash). If you sign in
+          <strong>Account details:</strong> your email address and password (stored only as a hash). If you sign in
           with Google, we receive your name, email address and profile picture from Google.
         </li>
         <li>

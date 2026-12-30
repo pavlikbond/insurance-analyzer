@@ -179,7 +179,7 @@ export function AdminReviewDetail() {
               <CardTitle>Customer</CardTitle>
             </CardHeader>
             <CardContent className="space-y-1 text-sm">
-              <p className="font-medium">{review.customer.name}</p>
+              {review.customer.name && <p className="font-medium">{review.customer.name}</p>}
               <p>
                 <a className="text-primary hover:underline" href={`mailto:${review.customer.email}`}>
                   {review.customer.email}

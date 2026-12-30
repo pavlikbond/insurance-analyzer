@@ -650,3 +650,15 @@ it("signs out every device when the password is reset", async () => {
   expect((await call("GET", "/api/user/me", customer)).statusCode).toBe(401);
   expect((await signIn(customer.email, newPassword)).statusCode).toBe(200);
 });
+
+describe("sign-up without a name", () => {
+  it("is accepted, as the sign-up page sends an empty one", async () => {
+    const res = await call("POST", "/api/auth/sign-up/email", undefined, {
+      email: "noname@example.com",
+      password: PASSWORD,
+      name: "",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user.name).toBe("");
+  });
+});

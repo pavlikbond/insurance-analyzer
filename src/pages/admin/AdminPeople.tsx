@@ -278,9 +278,9 @@ function AccountsCard() {
               <li key={person.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="font-medium">
-                    {person.name} {!person.emailVerified && <Badge variant="outline">Email not verified</Badge>}
+                    {person.name || person.email} {!person.emailVerified && <Badge variant="outline">Email not verified</Badge>}
                   </p>
-                  <p className="text-sm text-muted-foreground break-all">{person.email}</p>
+                  {person.name && <p className="text-sm text-muted-foreground break-all">{person.email}</p>}
                 </div>
                 {person.id === me?.id ? (
                   <p className="text-sm text-muted-foreground">{ROLE_LABELS[person.role]} (you)</p>
@@ -331,7 +331,7 @@ function ChangeRoleDialog({ person, role, onClose }: { person: Person; role: Rol
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="leading-snug break-words">
-            Change {person.name} from {person.role} to {role}?
+            Change {person.name || person.email} from {person.role} to {role}?
           </DialogTitle>
           <DialogDescription className="break-words">
             {person.email}. {ROLE_EFFECTS[role]}
