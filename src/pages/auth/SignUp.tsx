@@ -28,7 +28,6 @@ export function SignUp() {
   const form = useForm<SignUpForm>({
     resolver: zodResolver(signUpSchema),
     defaultValues: {
-      name: "",
       email: state?.email ?? "", // filled in by an invitation
       password: "",
     },
@@ -43,7 +42,7 @@ export function SignUp() {
       {
         email: data.email,
         password: data.password,
-        name: data.name,
+        name: "", // not asked for, but the auth library requires the field
       },
       {
         onRequest: () => {
@@ -102,20 +101,6 @@ export function SignUp() {
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               )}
-
-              <FormField
-                control={form.control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Name</FormLabel>
-                    <FormControl>
-                      <Input placeholder="John Doe" className="bg-background" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
 
               <FormField
                 control={form.control}

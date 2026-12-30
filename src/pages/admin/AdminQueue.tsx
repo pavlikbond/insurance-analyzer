@@ -72,8 +72,8 @@ export function AdminQueue() {
                     onClick={() => navigate(`/admin/reviews/${item.id}`)}
                   >
                     <TableCell>
-                      <div className="font-medium">{item.customerName}</div>
-                      <div className="text-xs text-muted-foreground">{item.customerEmail}</div>
+                      <div className="font-medium">{item.customerName || item.customerEmail}</div>
+                      {item.customerName && <div className="text-xs text-muted-foreground">{item.customerEmail}</div>}
                     </TableCell>
                     <TableCell className="max-w-[240px] truncate">{item.policyName}</TableCell>
                     <TableCell>
