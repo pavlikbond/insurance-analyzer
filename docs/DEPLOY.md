@@ -116,7 +116,7 @@ Stripe redirects and email links and images all use them.
      the Cloud project.
    - [Brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification),
      needed to show the name and logo on the consent screen, also needs a privacy policy page on the domain, linked from
-     the home page. The app has none yet (T35).
+     the home page: `https://vettedcoverage.com/privacy` (terms are at `/terms`).
 5. Render > `insurance-app` > Environment: set `FRONTEND_ORIGIN` and `BETTER_AUTH_URL` to
    `https://vettedcoverage.com` (no trailing slash), and redeploy. Signing in on the `onrender.com` address stops
    working, and everyone signs in again on the new one.

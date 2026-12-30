@@ -11,6 +11,8 @@ import { ScrollManager } from "@/components/ScrollManager";
 import { Home } from "@/pages/Home";
 import { Invite } from "@/pages/Invite";
 import { NotFound } from "@/pages/NotFound";
+import { Privacy } from "@/pages/legal/Privacy";
+import { Terms } from "@/pages/legal/Terms";
 import { SignIn } from "@/pages/auth/SignIn";
 import { SignUp } from "@/pages/auth/SignUp";
 import { ForgotPassword } from "@/pages/auth/ForgotPassword";
@@ -37,6 +39,8 @@ function AppRoutes() {
         {/* Public pages - same for signed-in and signed-out visitors */}
         <Route element={<LandingLayout />}>
           <Route path="/" element={<Home />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="/invite/:token?" element={<Invite />} />
           <Route path="*" element={<NotFound />} />
         </Route>

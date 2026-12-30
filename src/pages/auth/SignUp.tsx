@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signUp, authClient } from "@/lib/auth-client";
 import { signUpSchema } from "@/lib/validation";
+import { LegalConsent } from "@/components/LegalConsent";
 import { useReturnPath } from "@/hooks/useReturnPath";
 import { withReturnPath } from "@/lib/return-path";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,7 @@ export function SignUp() {
   };
 
   return (
-    <div className="flex items-center justify-center px-6" style={{ height: "calc(100vh - 4rem)" }}>
+    <div className="flex items-center justify-center px-6 py-8" style={{ minHeight: "calc(100vh - 4rem)" }}>
       <Card className="w-full max-w-lg">
         <CardHeader>
           <CardTitle className="text-3xl font-bold">Sign Up</CardTitle>
@@ -211,6 +212,7 @@ export function SignUp() {
               Sign in
             </Link>
           </div>
+          <LegalConsent action="creating an account" />
         </CardContent>
       </Card>
     </div>

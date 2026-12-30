@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Disclaimer } from "@/components/Disclaimer";
+import { SiteFooter } from "@/components/SiteFooter";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePricing } from "@/hooks/useReviews";
 import { useUser } from "@/hooks/useUser";
@@ -314,13 +314,7 @@ export function Home() {
         </div>
       </section>
 
-      <footer className="border-t py-8">
-        <div className="container mx-auto max-w-3xl px-4 text-center">
-          <img src="/logo-red.svg" alt="Vetted Coverage" width={144} height={20} className="mx-auto mb-6 h-5 w-auto" />
-          <Disclaimer />
-          <p className="mt-4 text-xs text-muted-foreground">&copy; {new Date().getFullYear()} Vetted Coverage</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }
