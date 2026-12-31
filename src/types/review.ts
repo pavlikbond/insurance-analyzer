@@ -32,6 +32,32 @@ export interface Pricing {
 
 // ---- Admin (reviewer) ----
 
+export type CallOutcome = "talked" | "no_answer";
+
+/** A paid call. */
+export interface AdminCallSummary {
+  id: string;
+  claimedBy?: { id: string; name: string };
+  scheduledAt?: string;
+  completedAt?: string;
+}
+
+export interface CallAttempt {
+  id: string;
+  outcome: CallOutcome;
+  leftMessage: boolean;
+  /** Only when they talked. */
+  durationMinutes?: number;
+  notes: string;
+  madeBy?: string;
+  madeAt: string;
+}
+
+export interface AdminCall extends AdminCallSummary {
+  /** Newest first. */
+  attempts: CallAttempt[];
+}
+
 export interface AdminQueueItem {
   id: string;
   status: ReviewStatus;
@@ -42,7 +68,7 @@ export interface AdminQueueItem {
   paidAt?: string;
   dueAt?: string;
   completedAt?: string;
-  callPaid: boolean;
+  call?: AdminCallSummary;
 }
 
 export interface ReviewVersion {
@@ -74,5 +100,5 @@ export interface AdminReviewDetail {
   paidAt?: string;
   dueAt?: string;
   completedAt?: string;
-  callPaid: boolean;
+  call?: AdminCall;
 }

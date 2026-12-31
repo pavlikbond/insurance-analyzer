@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { z } from "zod";
 import { ErrorCode, type ApiError } from "../types/index.js";
 
 export function createErrorResponse(
@@ -34,6 +35,15 @@ export class RequestError extends Error {
   ) {
     super(message);
   }
+}
+
+/** The value, checked against the schema, or a RequestError with the first problem. */
+export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw new RequestError(400, ErrorCode.VALIDATION_ERROR, parsed.error.issues[0]?.message ?? "Invalid request");
+  }
+  return parsed.data;
 }
 
 /** Wraps a route handler: a RequestError becomes its response, anything else is logged and answered with a 500. */

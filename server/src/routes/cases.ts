@@ -10,6 +10,7 @@ import { calls, cases, documents, humanReviews, type Case, type Document } from 
 import { requireAuth, requireCustomer } from "../middleware/auth.js";
 import { ErrorCode } from "../types/index.js";
 import { caseName, documentsByCase, getCaseContact, latestReview, MAX_DOCUMENTS, takesDocuments } from "../utils/cases.js";
+import { paidCallsByCase, type Call, type PaidCall } from "../utils/calls.js";
 import { sendDocumentsAddedEmail } from "../utils/email.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import type { Transaction } from "../utils/roles.js";
@@ -17,7 +18,6 @@ import { deleteDocumentFile, getDocumentUrl, s3Client } from "../utils/s3.js";
 import { openCheckout, syncCheckoutSession, type OpenCheckoutResult } from "../utils/stripe.js";
 
 type Review = typeof humanReviews.$inferSelect;
-type Call = typeof calls.$inferSelect;
 type Problem = { code: 400 | 404 | 409; message: string };
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -93,11 +93,10 @@ async function currentCall(caseId: string, tx: Transaction | typeof db = db): Pr
   return call;
 }
 
-/** Fields safe to show the customer. Never includes aiDraft, assessmentDraft or reviewerNotes. */
-function toCustomerCase(found: Case, docs: Document[], review: Review | undefined, call: Call | undefined) {
+/** Fields safe to show the customer. Never includes aiDraft, assessmentDraft, reviewerNotes, or who handles a call and their notes. */
+function toCustomerCase(found: Case, docs: Document[], review: Review | undefined, call: PaidCall | undefined) {
   const delivered = review?.status === "completed";
   const current = docs.filter((d) => !d.isDeleted);
-  const callPaid = call?.status === "paid";
   const unpaid = !review || review.status === "pending" || (review.status === "cancelled" && !review.paidAt);
   return {
     id: found.id,
@@ -121,8 +120,8 @@ function toCustomerCase(found: Case, docs: Document[], review: Review | undefine
       assessment: delivered ? (review.assessment ?? undefined) : undefined,
       assessmentUpdatedAt: delivered ? iso(review.assessmentUpdatedAt) : undefined,
     },
-    callPaid,
-    bookingUrl: callPaid && appConfig.callBookingUrl ? appConfig.callBookingUrl : undefined,
+    call: call && { scheduledAt: iso(call.scheduledAt), completedAt: iso(call.completedAt) },
+    bookingUrl: call && appConfig.callBookingUrl ? appConfig.callBookingUrl : undefined,
     // Cases from before the request form was required have no answers for a reviewer to work from
     canPay: unpaid && current.length > 0 && !!found.intakeAnswers,
     canAddDocuments: takesDocuments(review) && current.length < MAX_DOCUMENTS,
@@ -220,14 +219,11 @@ async function listCases(request: FastifyRequest, reply: FastifyReply) {
     const reviews = ids.length
       ? await db.select().from(humanReviews).where(inArray(humanReviews.caseId, ids)).orderBy(asc(humanReviews.createdAt))
       : [];
-    const paidCalls = ids.length
-      ? await db.select().from(calls).where(and(inArray(calls.caseId, ids), eq(calls.status, "paid")))
-      : [];
+    const paidCalls = await paidCallsByCase(ids);
     const reviewOf = new Map(reviews.map((r) => [r.caseId, r]));
-    const callOf = new Map(paidCalls.map((c) => [c.caseId, c]));
 
     const list = own
-      .map((c) => toCustomerCase(c, docs.get(c.id)!, reviewOf.get(c.id), callOf.get(c.id)))
+      .map((c) => toCustomerCase(c, docs.get(c.id)!, reviewOf.get(c.id), paidCalls.get(c.id)))
       // A case that was never paid for and has no documents left is one the customer deleted, or never finished creating
       .filter((c) => c.documents.length > 0 || c.review?.paidAt)
       // The list deliberately omits the assessment body
@@ -248,7 +244,8 @@ async function getCase(request: FastifyRequest, reply: FastifyReply) {
     if (!own) return;
 
     const docs = (await documentsByCase([own.id])).get(own.id)!;
-    const view = toCustomerCase(own, docs, await latestReview(own.id), await currentCall(own.id));
+    const call = (await paidCallsByCase([own.id])).get(own.id);
+    const view = toCustomerCase(own, docs, await latestReview(own.id), call);
     const urls = new Map(await Promise.all(docs.map(async (d) => [d.id, await getDocumentUrl(d)] as const)));
     return reply.status(200).send({
       ...view,

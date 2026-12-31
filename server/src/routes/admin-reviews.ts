@@ -1,12 +1,13 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { and, asc, desc, eq, exists, ne, sql } from "drizzle-orm";
+import { asc, desc, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { calls, cases, humanReviews, reviewVersions } from "../db/schema.js";
+import { cases, humanReviews, reviewVersions } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
 import { requireAdmin, requireReviewer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
 import { ErrorCode } from "../types/index.js";
+import { paidCallsByCase, type PaidCall } from "../utils/calls.js";
 import { caseName, documentsByCase } from "../utils/cases.js";
 import { getDocumentUrl } from "../utils/s3.js";
 import { runPolicyAnalysis } from "../utils/ai-analysis.js";
@@ -41,14 +42,32 @@ function intakeToContext(intake: IntakeAnswers | null | undefined): string | und
   return lines.length ? lines.join("\n") : undefined;
 }
 
-/** Whether a call about the review's case is paid for. */
-const callPaid = sql<boolean>`${exists(
-  db.select().from(calls).where(and(eq(calls.caseId, cases.id), eq(calls.status, "paid")))
-)}`;
+/** What the queue shows about a paid call. */
+const callSummary = (call: PaidCall | undefined) =>
+  call && {
+    id: call.id,
+    claimedBy: call.claimer ?? undefined,
+    scheduledAt: iso(call.scheduledAt),
+    completedAt: iso(call.completedAt),
+  };
+
+const callDetails = (call: PaidCall | undefined) =>
+  call && {
+    ...callSummary(call),
+    attempts: call.attempts.map((a) => ({
+      id: a.id,
+      outcome: a.outcome,
+      leftMessage: a.leftMessage,
+      durationMinutes: a.durationMinutes ?? undefined,
+      notes: a.notes,
+      madeBy: a.madeByName ?? undefined,
+      madeAt: a.madeAt.toISOString(),
+    })),
+  };
 
 async function loadReview(reviewId: string) {
   const [row] = await db
-    .select({ review: humanReviews, case: cases, callPaid, customerName: user.name, customerEmail: user.email })
+    .select({ review: humanReviews, case: cases, customerName: user.name, customerEmail: user.email })
     .from(humanReviews)
     .innerJoin(cases, eq(humanReviews.caseId, cases.id))
     .innerJoin(user, eq(cases.userId, user.id))
@@ -109,13 +128,15 @@ async function listQueue(request: FastifyRequest, reply: FastifyReply) {
     }
 
     const rows = await db
-      .select({ review: humanReviews, callPaid, customerName: user.name, customerEmail: user.email })
+      .select({ review: humanReviews, customerName: user.name, customerEmail: user.email })
       .from(humanReviews)
       .innerJoin(cases, eq(humanReviews.caseId, cases.id))
       .innerJoin(user, eq(cases.userId, user.id))
       .where(where)
       .orderBy(asc(humanReviews.dueAt), desc(humanReviews.createdAt));
-    const documents = await documentsByCase([...new Set(rows.map((r) => r.review.caseId))]);
+    const caseIds = [...new Set(rows.map((r) => r.review.caseId))];
+    const documents = await documentsByCase(caseIds);
+    const paidCalls = await paidCallsByCase(caseIds);
 
     return reply.status(200).send({
       reviews: rows.map((r) => ({
@@ -127,7 +148,7 @@ async function listQueue(request: FastifyRequest, reply: FastifyReply) {
         paidAt: iso(r.review.paidAt),
         dueAt: iso(r.review.dueAt),
         completedAt: iso(r.review.completedAt),
-        callPaid: r.callPaid,
+        call: callSummary(paidCalls.get(r.review.caseId)),
       })),
       total: rows.length,
     });
@@ -178,7 +199,7 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
       paidAt: iso(row.review.paidAt),
       dueAt: iso(row.review.dueAt),
       completedAt: iso(row.review.completedAt),
-      callPaid: row.callPaid,
+      call: callDetails((await paidCallsByCase([row.case.id])).get(row.case.id)),
     });
   } catch (error) {
     request.log.error(error, "Error fetching review (admin)");

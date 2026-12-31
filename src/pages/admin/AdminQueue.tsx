@@ -4,11 +4,26 @@ import { useAdminQueue } from "@/hooks/useReviews";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Badge } from "@/components/ui/badge";
+import { CallBadge } from "@/components/CallCard";
 import { StatusChip } from "@/components/ui/status-chip";
-import type { AdminQueueItem } from "@/types/review";
+import { formatDateTime } from "@/lib/dates";
+import type { AdminCallSummary, AdminQueueItem } from "@/types/review";
 
 type Filter = "todo" | "delivered" | "all";
+
+const isReviewToDo = (item: AdminQueueItem) => item.status === "queued" || item.status === "in_progress";
+// Only on the delivered review, so a case with a cancelled one too isn't listed twice
+const isCallToDo = (item: AdminQueueItem) => item.status === "completed" && !!item.call && !item.call.completedAt;
+
+function CallStatus({ call }: { call: AdminCallSummary }) {
+  return (
+    <div className="space-y-1">
+      <CallBadge call={call} />
+      {!call.completedAt && call.scheduledAt && <div className="text-xs">{formatDateTime(call.scheduledAt)}</div>}
+      {call.claimedBy && <div className="text-xs text-muted-foreground">{call.claimedBy.name}</div>}
+    </div>
+  );
+}
 
 function isOverdue(item: AdminQueueItem): boolean {
   return item.status !== "completed" && !!item.dueAt && new Date(item.dueAt).getTime() < Date.now();
@@ -34,16 +49,18 @@ export function AdminQueue() {
 
   const all = data?.reviews ?? [];
   const rows = all.filter((r) =>
-    filter === "all" ? true : filter === "delivered" ? r.status === "completed" : r.status === "queued" || r.status === "in_progress"
+    filter === "all" ? true : filter === "delivered" ? r.status === "completed" : isReviewToDo(r) || isCallToDo(r)
   );
-  const todoCount = all.filter((r) => r.status === "queued" || r.status === "in_progress").length;
+  const reviewCount = all.filter(isReviewToDo).length;
+  const callCount = all.filter(isCallToDo).length;
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Reviewer queue</h1>
         <p className="text-muted-foreground mt-2">
-          {todoCount} {todoCount === 1 ? "review" : "reviews"} waiting, earliest due date first
+          {reviewCount} {reviewCount === 1 ? "review" : "reviews"} and {callCount} {callCount === 1 ? "call" : "calls"} to
+          do, earliest due date first
         </p>
       </div>
 
@@ -92,8 +109,12 @@ export function AdminQueue() {
                         <div>
                           {item.status === "completed" ? "Delivered " : "Due "}
                           <DueDate item={item} />
-                          {item.callPaid && " · Call paid"}
                         </div>
+                        {item.call && (
+                          <div className="mt-1">
+                            <CallStatus call={item.call} />
+                          </div>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="hidden max-w-[240px] truncate md:table-cell">{item.name}</TableCell>
@@ -103,7 +124,7 @@ export function AdminQueue() {
                     <TableCell className="hidden md:table-cell">
                       <DueDate item={item} />
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">{item.callPaid ? <Badge>Call paid</Badge> : "—"}</TableCell>
+                    <TableCell className="hidden md:table-cell">{item.call ? <CallStatus call={item.call} /> : "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
