@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { StatusChip } from "@/components/ui/status-chip";
+import { CallBadge, CallCard } from "@/components/CallCard";
 import { DocumentList } from "@/components/CaseDocuments";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ReviewEditor } from "@/components/editor/ReviewEditor";
@@ -169,7 +170,7 @@ export function AdminReviewDetail() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl sm:text-3xl font-bold [overflow-wrap:anywhere]">{review.name}</h1>
         <StatusChip status={review.status} />
-        {review.callPaid && <Badge>Call paid</Badge>}
+        {review.call && <CallBadge call={review.call} />}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
@@ -239,6 +240,8 @@ export function AdminReviewDetail() {
 
         {/* Right: work area */}
         <div className="space-y-6">
+          {review.call && <CallCard call={review.call} />}
+
           <Card>
             <CardHeader>
               <CardTitle>Written review</CardTitle>
@@ -303,7 +306,7 @@ export function AdminReviewDetail() {
                     Refund review fee
                   </Button>
                 )}
-                {canRefund && review.callPaid && (
+                {canRefund && review.call && (
                   <Button variant="outline" onClick={() => handleRefund("call")} disabled={refund.isPending}>
                     Refund call add-on
                   </Button>

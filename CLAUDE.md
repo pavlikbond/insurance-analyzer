@@ -63,6 +63,11 @@ it was removed on purpose because it broke navigation and sign-in.
 - A case can have several reviews, but the database allows only one open (pending, queued or in progress) at a time.
 - Only the case has an owner. Reach its documents, reviews and calls through it.
 - Staff pages and `/api/admin/reviews` are about one review, because that is what reviewers work on.
+- `calls.status` is only about the payment. A call is completed once one of its `call_attempts` reached the customer, so a
+  completed call still counts as paid. Paid calls stay in the queue's To do until then.
+- Reviewers agree on a call's time by ordinary email, on purpose, then set it in the app. Customers see the time, but never
+  who claimed the call, its attempts or the notes. Unclaiming removes the time.
+- Only whoever claimed a call, or an admin, can change it (`server/src/utils/calls.ts`).
 - Cases made from old policies have the policy's id, and calls made from old reviews have the review's id. Old links and
   open Stripe checkouts rely on that.
 

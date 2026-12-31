@@ -125,6 +125,12 @@ describe("who can reach what", () => {
     ["POST /api/admin/reviews/:id/deliver", undefined, 404, 404],
     ["POST /api/admin/reviews/:id/publish", { assessment: "text" }, 404, 404],
     ["POST /api/admin/reviews/:id/refund", { kind: "review" }, 403, 404],
+    ["POST /api/admin/calls/:id/claim", undefined, 404, 404],
+    ["POST /api/admin/calls/:id/unclaim", undefined, 404, 404],
+    ["PATCH /api/admin/calls/:id", { scheduledAt: null }, 404, 404],
+    ["POST /api/admin/calls/:id/attempts", { outcome: "no_answer", leftMessage: true, madeAt: "2026-01-01T12:00:00Z" }, 404, 404],
+    ["PATCH /api/admin/calls/:id/attempts/:attemptId", {}, 404, 404],
+    ["DELETE /api/admin/calls/:id/attempts/:attemptId", undefined, 404, 404],
     ["GET /api/admin/people", undefined, 403, 200],
     ["PATCH /api/admin/people/:id/role", { role: "reviewer" }, 403, 404],
     ["GET /api/admin/invitations", undefined, 403, 200],
@@ -138,7 +144,7 @@ describe("who can reach what", () => {
   });
 
   it.each(ROUTES)("%s", async (route, body, reviewerStatus, adminStatus) => {
-    const [method, url] = route.replace(":id", NO_ID).split(" ") as ["GET" | "POST" | "PATCH", string];
+    const [method, url] = route.replace(/:\w+/g, NO_ID).split(" ") as ["GET" | "POST" | "PATCH" | "DELETE", string];
     const status = async (as?: Session) => (await call(method, url, as, body)).statusCode;
     expect(await status()).toBe(401);
     expect(await status(await signUp("customer@example.com"))).toBe(403);

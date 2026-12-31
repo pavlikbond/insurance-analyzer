@@ -9,6 +9,7 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { CaseDocuments } from "@/components/CaseDocuments";
 import { Disclaimer } from "@/components/Disclaimer";
+import { formatDateTime } from "@/lib/dates";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ReviewStatus } from "@/types/review";
@@ -199,8 +200,20 @@ export function CaseDetail() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {item.callPaid ? (
-              item.bookingUrl ? (
+            {item.call ? (
+              item.call.completedAt ? (
+                <p className="text-sm">Your call took place on {new Date(item.call.completedAt).toLocaleDateString()}.</p>
+              ) : item.call.scheduledAt ? (
+                <div className="space-y-1 text-sm">
+                  <p>
+                    Your call is scheduled for <strong>{formatDateTime(item.call.scheduledAt)}</strong>.
+                  </p>
+                  <p className="text-muted-foreground">
+                    {item.contactPhone && `We'll call you at ${item.contactPhone}. `}To change the time, reply to the email
+                    where we agreed on it.
+                  </p>
+                </div>
+              ) : item.bookingUrl ? (
                 <a
                   href={item.bookingUrl}
                   target="_blank"
@@ -212,7 +225,7 @@ export function CaseDetail() {
                 </a>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Your call is paid for. We'll reach out by email or phone to schedule a time.
+                  Your call is paid for. We'll email you to agree on a time, and it will show here once it's set.
                 </p>
               )
             ) : (

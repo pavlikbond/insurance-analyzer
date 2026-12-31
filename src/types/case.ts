@@ -29,7 +29,8 @@ export interface Case {
   coverageEnd?: string;
   documents: CaseDocument[];
   review?: CaseReview;
-  callPaid: boolean;
+  /** Set once a call is paid for. */
+  call?: { scheduledAt?: string; completedAt?: string };
   bookingUrl?: string;
   /** Whether a review can be paid for right now. */
   canPay: boolean;

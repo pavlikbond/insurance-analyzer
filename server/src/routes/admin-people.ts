@@ -7,7 +7,7 @@ import { cases, documents, humanReviews } from "../db/schema.js";
 import { requireAdmin } from "../middleware/auth.js";
 import { ErrorCode } from "../types/index.js";
 import { sendInvitationEmail } from "../utils/email.js";
-import { handleErrors, RequestError } from "../utils/errors.js";
+import { handleErrors, parse, RequestError } from "../utils/errors.js";
 import {
   cancelInvitation,
   createInvitation,
@@ -18,14 +18,6 @@ import {
 import { changeRole } from "../utils/roles.js";
 
 const PAGE_SIZE = 50;
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) {
-    throw new RequestError(400, ErrorCode.VALIDATION_ERROR, parsed.error.issues[0]?.message ?? "Invalid request");
-  }
-  return parsed.data;
-}
 
 function invitationId(request: FastifyRequest): string {
   const { id } = request.params as { id: string };

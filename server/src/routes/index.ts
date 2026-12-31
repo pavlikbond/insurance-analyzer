@@ -3,6 +3,7 @@ import { authRoutes } from "./auth";
 import { casesRoutes } from "./cases";
 import { userRoutes } from "./user";
 import { adminReviewsRoutes } from "./admin-reviews";
+import { adminCallsRoutes } from "./admin-calls";
 import { adminPeopleRoutes } from "./admin-people";
 import { invitationsRoutes } from "./invitations";
 import { stripeWebhookRoutes } from "./stripe-webhook";
@@ -19,6 +20,7 @@ export async function registerRoutes(fastify: FastifyInstance) {
 
   // Reviewer / admin dashboard API
   await fastify.register(adminReviewsRoutes);
+  await fastify.register(adminCallsRoutes);
 
   // People, roles and invitations (admins), and accepting an invitation
   await fastify.register(adminPeopleRoutes);

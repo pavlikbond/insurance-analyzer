@@ -16,6 +16,7 @@ export const humanReviewStatusEnum = pgEnum("human_review_status", [
 ]);
 // pending = created, awaiting payment
 export const callStatusEnum = pgEnum("call_status", ["pending", "paid", "refunded"]);
+export const callOutcomeEnum = pgEnum("call_outcome", ["talked", "no_answer"]);
 export const paymentStatusEnum = pgEnum("payment_status", ["pending", "succeeded", "failed", "refunded"]);
 export const paymentTypeEnum = pgEnum("payment_type", ["subscription", "human_review", "one_time", "call_addon"]);
 
@@ -107,6 +108,7 @@ export const humanReviews = pgTable(
 );
 
 // 30-minute calls about a case. A refunded call stays, and buying another one adds a row.
+// `status` is only about the payment. A call is completed once one of its attempts reached the customer.
 export const calls = pgTable(
   "calls",
   {
@@ -117,10 +119,34 @@ export const calls = pgTable(
     status: callStatusEnum("status").notNull().default("pending"),
     checkoutSessionId: varchar("checkout_session_id", { length: 255 }),
     paidAt: timestamp("paid_at"),
+    // Who will make the call. Only shown to staff.
+    claimedBy: text("claimed_by").references(() => user.id, { onDelete: "set null" }),
+    // The time agreed with the customer by email, who sees it too
+    scheduledAt: timestamp("scheduled_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [uniqueIndex("calls_one_pending_per_case").on(table.caseId).where(sql`${table.status} = 'pending'`)]
+);
+
+// Every time staff phoned a customer about a paid call. Never shown to customers.
+export const callAttempts = pgTable(
+  "call_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    callId: uuid("call_id")
+      .notNull()
+      .references(() => calls.id, { onDelete: "cascade" }),
+    outcome: callOutcomeEnum("outcome").notNull(),
+    leftMessage: boolean("left_message").notNull().default(false),
+    durationMinutes: integer("duration_minutes"), // only when they talked
+    notes: text("notes").notNull().default(""),
+    madeBy: text("made_by").references(() => user.id, { onDelete: "set null" }),
+    madeAt: timestamp("made_at").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("call_attempts_one_talked_per_call").on(table.callId).where(sql`${table.outcome} = 'talked'`)]
 );
 
 // Every text of a review that the customer has been able to see. Version 1 is the delivered one.

@@ -337,9 +337,9 @@ describe("who can reach a case", () => {
     await caseWith("other", "queued");
     await db.insert(calls).values({ caseId: own.id, status: "paid" });
     const { reviews } = (await call("GET", "/api/admin/reviews", "reviewer")).json();
-    const paid = Object.fromEntries(reviews.map((r: { customerName: string; callPaid: boolean }) => [r.customerName, r.callPaid]));
+    const paid = Object.fromEntries(reviews.map((r: { customerName: string; call?: object }) => [r.customerName, !!r.call]));
     expect(paid).toEqual({ customer: true, other: false });
-    expect((await call("GET", `/api/admin/reviews/${own.reviewId}`, "reviewer")).json()).toMatchObject({ name: "home.pdf", callPaid: true });
+    expect((await call("GET", `/api/admin/reviews/${own.reviewId}`, "reviewer")).json()).toMatchObject({ name: "home.pdf", call: { attempts: [] } });
   });
 });
 

@@ -372,22 +372,26 @@ export async function sendCallPurchasedEmails(ctx: CaseEmailContext & { bookingU
   const name = escapeHtml(ctx.customerName || "there");
   const bookingParagraph = ctx.bookingUrl
     ? `<p>Pick a time that works for you using the button below.</p>`
-    : `<p>We'll reach out shortly to schedule a time that works for you.</p>`;
+    : `<p>We'll email you shortly to agree on a time that works for you. Once it's set, you'll also see it in your account.</p>`;
   const customerHtml = renderEmailLayout(
-    "Your 30-minute call is booked in",
+    "Your 30-minute call is paid for",
     `<p style="margin-top: 0;">Hi ${name},</p>
-     <p>Thanks! Your 30-minute call to go over the review of <strong>${escapeHtml(ctx.policyName)}</strong> is paid for.</p>
+     <p>Thanks! We've received your payment for a 30-minute call to go over the review of
+     <strong>${escapeHtml(ctx.policyName)}</strong>.</p>
      ${bookingParagraph}`,
     ctx.bookingUrl
       ? { label: "Schedule your call", url: ctx.bookingUrl }
       : { label: "View your review", url: `${frontendOrigin}/cases/${ctx.caseId}` }
   );
-  await sendEmailSafely(ctx.customerEmail, "Schedule your 30-minute policy review call", customerHtml, "call purchased email");
+  const subject = ctx.bookingUrl ? "Schedule your 30-minute policy review call" : "Your 30-minute policy review call";
+  await sendEmailSafely(ctx.customerEmail, subject, customerHtml, "call purchased email");
 
   const adminHtml = renderEmailLayout(
     "Call add-on purchased",
     `<p style="margin-top: 0;">${escapeHtml(ctx.customerName || ctx.customerEmail)} purchased the 30-minute call for
-     <strong>${escapeHtml(ctx.policyName)}</strong>.</p>`,
+     <strong>${escapeHtml(ctx.policyName)}</strong>.</p>
+     <p>To take it, claim the call on the review page, then email the customer at ${escapeHtml(ctx.customerEmail)} to agree
+     on a time.</p>`,
     { label: "Open review", url: staffLink(ctx.reviewId) }
   );
   await sendToStaff(["reviewer", "admin"], `Call purchased: ${ctx.policyName}`, adminHtml, "call purchased admin email");
