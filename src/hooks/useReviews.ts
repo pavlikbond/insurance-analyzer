@@ -3,11 +3,14 @@ import { apiRequest } from "@/lib/api";
 import type {
   AdminQueueItem,
   AdminReviewDetail,
+  HistoryItem,
   ReviewStatus,
 } from "@/types/review";
 
 const keys = {
   adminQueue: (status?: string) => ["admin", "reviews", "queue", status ?? "all"] as const,
+  // Under the queue's key, so whatever refreshes the queue refreshes this too
+  adminHistory: ["admin", "reviews", "queue", "history"] as const,
   adminDetail: (id: string) => ["admin", "reviews", "detail", id] as const,
 };
 
@@ -18,6 +21,13 @@ export function useAdminQueue(status?: string) {
       apiRequest<{ reviews: AdminQueueItem[]; total: number }>(
         `/admin/reviews${status ? `?status=${encodeURIComponent(status)}` : ""}`
       ),
+  });
+}
+
+export function useAdminHistory() {
+  return useQuery({
+    queryKey: keys.adminHistory,
+    queryFn: () => apiRequest<{ reviews: HistoryItem[] }>("/admin/history"),
   });
 }
 

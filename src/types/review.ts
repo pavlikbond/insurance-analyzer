@@ -71,6 +71,30 @@ export interface AdminQueueItem {
   call?: AdminCallSummary;
 }
 
+/** A paid review, as listed in the admin's history. */
+export interface HistoryItem {
+  id: string;
+  status: ReviewStatus;
+  name: string;
+  /** Every file of the case, including deleted ones. */
+  fileNames: string[];
+  customerName: string;
+  customerEmail: string;
+  /** Who delivered it. Missing until then, and for old reviews where it wasn't recorded. */
+  reviewer?: { id: string; name: string };
+  paidAt: string;
+  completedAt?: string;
+  call?: AdminCallSummary;
+}
+
+export interface CasePayment {
+  id: string;
+  type: "subscription" | "human_review" | "one_time" | "call_addon";
+  status: "pending" | "succeeded" | "failed" | "refunded";
+  amountCents: number;
+  createdAt: string;
+}
+
 export interface ReviewVersion {
   version: number;
   assessment: string;
@@ -86,6 +110,11 @@ export interface AdminReviewDetail {
   coverageStart?: string;
   coverageEnd?: string;
   documents: (CaseDocument & { addedAfterPayment: boolean })[];
+  deletedDocuments: { id: string; name: string; uploadedAt: string }[];
+  /** The case's other requests, newest first. */
+  otherReviews: { id: string; status: ReviewStatus; requestedAt: string; completedAt?: string }[];
+  /** Admins only. */
+  payments?: CasePayment[];
   intake?: IntakeAnswers;
   /** The reviewer's working text, including unpublished edits. */
   assessment: string;

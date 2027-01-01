@@ -118,6 +118,7 @@ beforeEach(async () => {
 describe("who can reach what", () => {
   // [route, request body, status for a reviewer, status for an admin]
   const ROUTES: [string, object | undefined, number, number][] = [
+    ["GET /api/admin/history", undefined, 403, 200],
     ["GET /api/admin/reviews", undefined, 200, 200],
     ["GET /api/admin/reviews/:id", undefined, 404, 404],
     ["PATCH /api/admin/reviews/:id", {}, 404, 404],

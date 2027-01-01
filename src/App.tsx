@@ -24,6 +24,7 @@ import { OldPolicyLink, OldReviewLink } from "@/pages/OldLinks";
 import { Upload } from "@/pages/Upload";
 import { AdminQueue } from "@/pages/admin/AdminQueue";
 import { AdminReviewDetail } from "@/pages/admin/AdminReviewDetail";
+import { AdminHistory } from "@/pages/admin/AdminHistory";
 import { AdminPeople } from "@/pages/admin/AdminPeople";
 import { AdminRoute } from "@/components/AdminRoute";
 import { CustomerRoute } from "@/components/CustomerRoute";
@@ -91,6 +92,14 @@ function AppRoutes() {
             element={
               <AdminRoute>
                 <AdminReviewDetail />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/history"
+            element={
+              <AdminRoute adminOnly>
+                <AdminHistory />
               </AdminRoute>
             }
           />
