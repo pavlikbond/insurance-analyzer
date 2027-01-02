@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { authClient } from "@/lib/auth-client";
 import { passwordWithConfirmationSchema } from "@/lib/validation";
+import { PasswordChecklist } from "@/components/PasswordChecklist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -79,7 +80,7 @@ export function ResetPassword() {
   };
 
   return (
-    <div className="flex items-center justify-center px-6" style={{ height: "calc(100vh - 4rem)" }}>
+    <div className="flex items-center justify-center px-6 py-8" style={{ minHeight: "calc(100vh - 4rem)" }}>
       <Card className="w-full max-w-lg">
         <CardHeader>
           <CardTitle className="text-3xl font-bold">Reset Password</CardTitle>
@@ -106,6 +107,7 @@ export function ResetPassword() {
                         <Input
                           type={showPassword ? "text" : "password"}
                           placeholder="Enter your new password"
+                          autoComplete="new-password"
                           {...field}
                           className="pr-10"
                         />
@@ -119,10 +121,8 @@ export function ResetPassword() {
                         </button>
                       </div>
                     </FormControl>
+                    <PasswordChecklist password={field.value} />
                     <FormMessage />
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Must be at least 8 characters with uppercase, lowercase, and a number
-                    </p>
                   </FormItem>
                 )}
               />
@@ -138,6 +138,7 @@ export function ResetPassword() {
                         <Input
                           type={showConfirmPassword ? "text" : "password"}
                           placeholder="Confirm your new password"
+                          autoComplete="new-password"
                           {...field}
                           className="pr-10"
                         />

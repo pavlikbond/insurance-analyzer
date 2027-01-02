@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { db } from "../db/index";
 import { appConfig } from "../config/index";
@@ -8,6 +9,7 @@ import { sendExistingAccountEmail, sendPasswordResetEmail, sendVerificationEmail
 import { CLIENT_IP_HEADER } from "./client-ip.js";
 import { shortenConfirmationUrl } from "./confirmation-link.js";
 import { allowAccountEmail } from "./email-limits.js";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordProblem } from "./password-rules.js";
 
 // Get frontend origin from environment or default to Vite's default port
 const frontendOrigin = process.env.FRONTEND_ORIGIN || "http://localhost:5173";
@@ -23,8 +25,9 @@ export const auth = betterAuth({
   trustedOrigins: [frontendOrigin],
   emailAndPassword: {
     enabled: true,
-    // Minimum password length - matches frontend validation
-    minPasswordLength: 8,
+    // The other password rules are checked in `hooks` below
+    minPasswordLength: PASSWORD_MIN_LENGTH,
+    maxPasswordLength: PASSWORD_MAX_LENGTH,
     // Signing up gives no session. Google accounts aren't affected: Google has already verified the address.
     requireEmailVerification: true,
     // Sign-up answers the same whether or not the address has an account; only its mailbox is told
@@ -43,6 +46,21 @@ export const auth = betterAuth({
     onPasswordReset: async ({ user }) => {
       await db.update(userTable).set({ emailVerified: true }).where(eq(userTable.id, user.id));
     },
+  },
+  // Every route that sets a password. Sign-in isn't one, so passwords from before these rules keep working.
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      const password =
+        ctx.path === "/sign-up/email"
+          ? ctx.body?.password
+          : ctx.path === "/reset-password" || ctx.path === "/change-password"
+            ? ctx.body?.newPassword
+            : undefined;
+      // A missing or non-string value is left to the route's own validation
+      if (typeof password !== "string") return;
+      const problem = passwordProblem(password);
+      if (problem) throw new APIError("BAD_REQUEST", { code: "WEAK_PASSWORD", message: problem });
+    }),
   },
   emailVerification: {
     sendOnSignUp: true,

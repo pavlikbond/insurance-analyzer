@@ -41,7 +41,7 @@ async function signUp(name: string, role: Role = "customer"): Promise<Session> {
     method: "POST",
     url: "/api/auth/sign-up/email",
     headers: { origin: "http://localhost:5173" },
-    payload: { email: `${name}@example.com`, password: "correct horse", name },
+    payload: { email: `${name}@example.com`, password: "correct-horse", name },
   });
   const id = res.json().user.id as string;
   await db.update(user).set({ role, emailVerified: true }).where(eq(user.id, id));
@@ -49,7 +49,7 @@ async function signUp(name: string, role: Role = "customer"): Promise<Session> {
     method: "POST",
     url: "/api/auth/sign-in/email",
     headers: { origin: "http://localhost:5173" },
-    payload: { email: `${name}@example.com`, password: "correct horse" },
+    payload: { email: `${name}@example.com`, password: "correct-horse" },
   });
   return { id, cookie: signedIn.cookies.map((c) => `${c.name}=${encodeURIComponent(c.value)}`).join("; ") };
 }

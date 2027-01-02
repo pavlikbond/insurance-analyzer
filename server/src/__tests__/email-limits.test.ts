@@ -29,7 +29,7 @@ let ip = 0;
 
 const post = (url: string, payload: object) =>
   app.inject({ method: "POST", url: `/api/auth${url}`, payload, headers: { origin: ORIGIN }, remoteAddress: `10.1.${++ip >> 8}.${ip & 255}` });
-const signUp = (email = EMAIL) => post("/sign-up/email", { email, password: "correct horse", name: "" });
+const signUp = (email = EMAIL) => post("/sign-up/email", { email, password: "correct-horse", name: "" });
 const resend = (email = EMAIL) => post("/send-verification-email", { email });
 const reset = (email = EMAIL) => post("/request-password-reset", { email });
 

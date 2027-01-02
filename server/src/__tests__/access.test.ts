@@ -24,7 +24,7 @@ import { serializeRequest } from "../utils/log-url.js";
 import { createInvitation } from "../utils/invitations.js";
 import { changeRole, grantAdmin } from "../utils/roles.js";
 
-const PASSWORD = "correct horse";
+const PASSWORD = "correct-horse";
 const ORIGIN = "http://localhost:5173";
 const CONFIRMED_URL = `${ORIGIN}/signin?confirmed=1`;
 const NO_ID = "00000000-0000-4000-8000-000000000000";
@@ -399,11 +399,11 @@ describe("when someone else registered the invited email first", () => {
 
   it("never lets them in, and leaves them no password once the real person accepts", async () => {
     expect((await signIn(EMAIL, THEIRS)).statusCode).toBe(403);
-    await resetPassword("my own password"); // also confirms the email
-    const res = await signIn(EMAIL, "my own password");
+    await resetPassword("my-own-password"); // also confirms the email
+    const res = await signIn(EMAIL, "my-own-password");
     expect(res.statusCode).toBe(200);
     const person = { ...squatter, cookie: cookieOf(res) };
-    expect((await accept(person, token, "my own password")).statusCode).toBe(200);
+    expect((await accept(person, token, "my-own-password")).statusCode).toBe(200);
     expect((await call("GET", "/api/admin/reviews", person)).statusCode).toBe(200);
     await expectSquatterLockedOut();
   });
@@ -438,9 +438,9 @@ describe("when someone else registered the invited email first", () => {
     expect(await code("a guess")).toBe("PASSWORD_INCORRECT");
     expect(await roleOf(squatter.id)).toBe("customer");
 
-    await resetPassword("my own password"); // signs out every device, including theirs
-    const back = { ...squatter, cookie: cookieOf(await signIn(EMAIL, "my own password")) };
-    expect((await accept(back, token, "my own password")).statusCode).toBe(200);
+    await resetPassword("my-own-password"); // signs out every device, including theirs
+    const back = { ...squatter, cookie: cookieOf(await signIn(EMAIL, "my-own-password")) };
+    expect((await accept(back, token, "my-own-password")).statusCode).toBe(200);
     await expectSquatterLockedOut();
   });
 
@@ -577,14 +577,14 @@ describe("confirming an email address", () => {
     const owner = await signUp(EMAIL);
     const shape = (body: object) => JSON.stringify(body, (key, value) => (["id", "email", "createdAt", "updatedAt", "name"].includes(key) ? "" : value));
     const post = (email: string) =>
-      call("POST", "/api/auth/sign-up/email", undefined, { email, password: "another password", name: "", callbackURL: CONFIRMED_URL });
+      call("POST", "/api/auth/sign-up/email", undefined, { email, password: "another-password", name: "", callbackURL: CONFIRMED_URL });
     const existing = await post(EMAIL);
     expect(lastEmail()).toMatchObject({ to: [EMAIL], subject: "You already have an account - Vetted Coverage" });
     const fresh = await post("fresh@example.com");
     expect(existing.statusCode).toBe(fresh.statusCode);
     expect(shape(existing.json())).toBe(shape(fresh.json()));
 
-    expect((await signIn(EMAIL, "another password")).statusCode).toBe(401);
+    expect((await signIn(EMAIL, "another-password")).statusCode).toBe(401);
     expect((await call("GET", "/api/user/me", owner)).statusCode).toBe(200);
   });
 });
@@ -623,10 +623,31 @@ it("signs out every device when the password is reset", async () => {
   expect((await call("GET", "/api/user/me", customer)).statusCode).toBe(200);
   await call("POST", "/api/auth/request-password-reset", undefined, { email: customer.email, redirectTo: `${ORIGIN}/reset-password` });
   const token = /\/reset-password\/([\w-]+)/.exec((sendEmail.mock.calls.at(-1)![0] as Email).html)![1];
-  const newPassword = "a new password";
+  const newPassword = "a-new-password";
   expect((await call("POST", "/api/auth/reset-password", undefined, { token, newPassword })).statusCode).toBe(200);
   expect((await call("GET", "/api/user/me", customer)).statusCode).toBe(401);
   expect((await signIn(customer.email, newPassword)).statusCode).toBe(200);
+});
+
+describe("a weak new password", () => {
+  const WEAK = "longenough"; // long enough, but no number or symbol
+
+  it("is refused at sign-up", async () => {
+    const res = await call("POST", "/api/auth/sign-up/email", undefined, { email: "weak@example.com", password: WEAK, name: "" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe("WEAK_PASSWORD");
+    expect(await db.select().from(user).where(eq(user.email, "weak@example.com"))).toEqual([]);
+  });
+
+  it("is refused at password reset, and the link still works for a better one", async () => {
+    const customer = await signUp("customer@example.com");
+    await call("POST", "/api/auth/request-password-reset", undefined, { email: customer.email, redirectTo: `${ORIGIN}/reset-password` });
+    const token = /\/reset-password\/([\w-]+)/.exec((sendEmail.mock.calls.at(-1)![0] as Email).html)![1];
+    const reset = (newPassword: string) => call("POST", "/api/auth/reset-password", undefined, { token, newPassword });
+    expect((await reset(WEAK)).json().code).toBe("WEAK_PASSWORD");
+    expect((await signIn(customer.email)).statusCode).toBe(200);
+    expect((await reset("a-better-password")).statusCode).toBe(200);
+  });
 });
 
 describe("sign-up without a name", () => {

@@ -100,6 +100,8 @@ it was removed on purpose because it broke navigation and sign-in.
 - Get links from `getDocumentUrl`, which refuses deleted documents.
 
 **Accounts**
+- New-password rules live in `server/src/utils/password-rules.ts`, which the web app also imports for its checklist. They
+  apply at sign-up and reset, never at sign-in.
 - Password accounts must confirm their email before signing in. Google accounts don't need to.
 - Opening the confirmation link doesn't sign in: the password is still asked for, so nobody ends up using an account that
   someone else registered with their address.
