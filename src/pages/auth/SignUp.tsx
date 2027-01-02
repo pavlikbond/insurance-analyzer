@@ -6,6 +6,7 @@ import { signUp, authClient } from "@/lib/auth-client";
 import { signUpSchema } from "@/lib/validation";
 import { CheckEmail } from "@/components/CheckEmail";
 import { LegalConsent } from "@/components/LegalConsent";
+import { PasswordChecklist } from "@/components/PasswordChecklist";
 import { useReturnPath } from "@/hooks/useReturnPath";
 import { emailConfirmedUrl } from "@/lib/email-confirmation";
 import { withReturnPath } from "@/lib/return-path";
@@ -133,7 +134,8 @@ export function SignUp() {
                       <div className="relative">
                         <Input
                           type={showPassword ? "text" : "password"}
-                          placeholder="Enter your password"
+                          placeholder="Choose a password"
+                          autoComplete="new-password"
                           {...field}
                           className="bg-background pr-10"
                         />
@@ -147,6 +149,7 @@ export function SignUp() {
                         </button>
                       </div>
                     </FormControl>
+                    <PasswordChecklist password={field.value} />
                     <FormMessage />
                   </FormItem>
                 )}

@@ -1,11 +1,11 @@
 import * as z from "zod";
+import { passwordProblem } from "../../server/src/utils/password-rules";
 
-/**
- * Shared password validation schema
- * Enforces minimum 8 characters for consistency across signup and password reset.
- * This matches the backend validation enforced by Better Auth.
- */
-export const passwordSchema = z.string().min(8, "Password must be at least 8 characters");
+/** A new password, checked by the same rules as the server. For sign-up and password reset, not sign-in. */
+export const passwordSchema = z.string().superRefine((password, ctx) => {
+  const problem = passwordProblem(password);
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+});
 
 /**
  * Schema for signup form - password only (no confirmation)

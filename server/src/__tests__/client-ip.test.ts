@@ -64,7 +64,7 @@ describe("client address", () => {
           "x-forwarded-for": "2.2.2.2",
           "cf-connecting-ip": "203.0.113.9",
         },
-        payload: { email: "ip@example.com", password: "correct horse", name: "Ip" },
+        payload: { email: "ip@example.com", password: "correct-horse", name: "Ip" },
       });
     expect((await post("/api/auth/sign-up/email")).statusCode).toBe(200);
     await db.update(user).set({ emailVerified: true });
