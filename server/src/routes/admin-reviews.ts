@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { cases, humanReviews, reviewVersions } from "../db/schema.js";
+import { cases, humanReviews, payments, reviewVersions } from "../db/schema.js";
 import { user } from "../db/auth-schema.js";
 import { requireAdmin, requireReviewer } from "../middleware/auth.js";
 import { sendErrorResponse } from "../utils/errors.js";
@@ -158,6 +158,85 @@ async function listQueue(request: FastifyRequest, reply: FastifyReply) {
   }
 }
 
+/** GET /api/admin/history — every paid review and who delivered it, most recently paid first. Admins only. */
+async function listHistory(request: FastifyRequest, reply: FastifyReply) {
+  try {
+    await requireAdmin(request, reply);
+    if (!request.user) return;
+
+    // Nobody is recorded as working on a review, so its reviewer is whoever published the delivered version.
+    const rows = await db
+      .select({
+        review: humanReviews,
+        customerName: user.name,
+        customerEmail: user.email,
+        publisherId: reviewVersions.publishedBy,
+      })
+      .from(humanReviews)
+      .innerJoin(cases, eq(humanReviews.caseId, cases.id))
+      .innerJoin(user, eq(cases.userId, user.id))
+      .leftJoin(reviewVersions, and(eq(reviewVersions.humanReviewId, humanReviews.id), eq(reviewVersions.version, 1)))
+      .where(isNotNull(humanReviews.paidAt))
+      .orderBy(desc(humanReviews.paidAt));
+    const caseIds = [...new Set(rows.map((r) => r.review.caseId))];
+    const documents = await documentsByCase(caseIds);
+    const paidCalls = await paidCallsByCase(caseIds);
+    const publisherIds = [...new Set(rows.flatMap((r) => r.publisherId ?? []))];
+    const publishers = publisherIds.length
+      ? await db.select({ id: user.id, name: user.name, email: user.email }).from(user).where(inArray(user.id, publisherIds))
+      : [];
+    const reviewers = new Map(publishers.map((p) => [p.id, { id: p.id, name: p.name || p.email }]));
+
+    return reply.status(200).send({
+      reviews: rows.map((r) => {
+        const files = documents.get(r.review.caseId)!;
+        return {
+          id: r.review.id,
+          status: r.review.status,
+          name: caseName(files),
+          // Every file, so that searching finds more than the first one
+          fileNames: files.map((d) => d.originalFileName),
+          customerName: r.customerName,
+          customerEmail: r.customerEmail,
+          reviewer: r.publisherId ? reviewers.get(r.publisherId) : undefined,
+          paidAt: iso(r.review.paidAt),
+          completedAt: iso(r.review.completedAt),
+          call: callSummary(paidCalls.get(r.review.caseId)),
+        };
+      }),
+    });
+  } catch (error) {
+    request.log.error(error, "Error listing review history");
+    return sendErrorResponse(reply, 500, ErrorCode.INTERNAL_ERROR, "Failed to fetch review history");
+  }
+}
+
+/** The other paid or cancelled requests of a case, newest first. */
+async function otherReviews(caseId: string, reviewId: string) {
+  const rows = await db
+    .select()
+    .from(humanReviews)
+    .where(and(eq(humanReviews.caseId, caseId), ne(humanReviews.id, reviewId), ne(humanReviews.status, "pending")))
+    .orderBy(desc(humanReviews.createdAt));
+  return rows.map((r) => ({
+    id: r.id,
+    status: r.status,
+    requestedAt: r.requestedAt.toISOString(),
+    completedAt: iso(r.completedAt),
+  }));
+}
+
+async function casePayments(caseId: string) {
+  const rows = await db.select().from(payments).where(eq(payments.caseId, caseId)).orderBy(desc(payments.createdAt));
+  return rows.map((p) => ({
+    id: p.id,
+    type: p.type,
+    status: p.status,
+    amountCents: p.amount,
+    createdAt: p.createdAt.toISOString(),
+  }));
+}
+
 /** GET /api/admin/reviews/:id */
 async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
   try {
@@ -187,6 +266,12 @@ async function getReviewAdmin(request: FastifyRequest, reply: FastifyReply) {
             url: await getDocumentUrl(d),
           }))
       ),
+      // Only the names are left of these
+      deletedDocuments: row.documents
+        .filter((d) => d.isDeleted)
+        .map((d) => ({ id: d.id, name: d.originalFileName, uploadedAt: d.uploadedAt.toISOString() })),
+      otherReviews: await otherReviews(row.case.id, id),
+      payments: request.user.role === "admin" ? await casePayments(row.case.id) : undefined,
       intake: row.case.intakeAnswers ?? undefined,
       // What the reviewer is working on: unpublished edits if there are any
       assessment: row.review.assessmentDraft ?? row.review.assessment ?? "",
@@ -426,6 +511,7 @@ async function refundReview(request: FastifyRequest, reply: FastifyReply) {
 }
 
 export async function adminReviewsRoutes(fastify: FastifyInstance) {
+  fastify.get("/api/admin/history", listHistory);
   fastify.get("/api/admin/reviews", listQueue);
   fastify.get("/api/admin/reviews/:id", getReviewAdmin);
   fastify.patch("/api/admin/reviews/:id", updateReview);

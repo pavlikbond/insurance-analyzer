@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowLeft, Loader2, Send, Sparkles } from "lucide-react";
 import {
@@ -29,10 +29,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { CasePayment } from "@/types/review";
+
+const PAYMENT_LABELS: Partial<Record<CasePayment["type"], string>> = {
+  human_review: "Review fee",
+  call_addon: "Call add-on",
+};
 
 export function AdminReviewDetail() {
   const { id = "" } = useParams<{ id: string }>();
+  // Keyed, so nothing typed or opened carries over when following a link to another review of the case
+  return <ReviewPage key={id} id={id} />;
+}
+
+function ReviewPage({ id }: { id: string }) {
+  // Set by the history list, so the way back keeps its sorting and filters
+  const { state } = useLocation();
+  const fromHistory: string | undefined = state?.fromHistory;
+  const back = fromHistory ?? "/admin/reviews";
   const { data: review, isLoading, error } = useAdminReview(id);
   const { data: user } = useUser();
   const canRefund = user?.role === "admin";
@@ -80,8 +96,8 @@ export function AdminReviewDetail() {
     return (
       <div className="py-8 text-center">
         <p className="mb-4 text-muted-foreground">{error?.message ?? "Review not found"}</p>
-        <Link to="/admin/reviews" className={cn(buttonVariants({ variant: "outline" }))}>
-          Back to queue
+        <Link to={back} className={cn(buttonVariants({ variant: "outline" }))}>
+          {fromHistory ? "Back to history" : "Back to queue"}
         </Link>
       </div>
     );
@@ -162,9 +178,9 @@ export function AdminReviewDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to="/admin/reviews" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
+      <Link to={back} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-3")}>
         <ArrowLeft className="mr-2 h-4 w-4" />
-        Queue
+        {fromHistory ? "History" : "Queue"}
       </Link>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -188,9 +204,12 @@ export function AdminReviewDetail() {
                 </a>
               </p>
               <p>{review.customer.phone ?? "No phone"}</p>
-              {review.dueAt && (
-                <p className="pt-2 text-muted-foreground">Due {new Date(review.dueAt).toLocaleDateString()}</p>
-              )}
+              <div className="pt-2 text-muted-foreground">
+                <p>Requested {new Date(review.requestedAt).toLocaleDateString()}</p>
+                {review.paidAt && <p>Paid {new Date(review.paidAt).toLocaleDateString()}</p>}
+                {review.dueAt && <p>Due {new Date(review.dueAt).toLocaleDateString()}</p>}
+                {review.completedAt && <p>Delivered {new Date(review.completedAt).toLocaleDateString()}</p>}
+              </div>
             </CardContent>
           </Card>
 
@@ -206,6 +225,16 @@ export function AdminReviewDetail() {
                 />
               ) : (
                 <p className="text-muted-foreground">The customer deleted the documents.</p>
+              )}
+              {review.deletedDocuments.length > 0 && (
+                <div className="text-muted-foreground">
+                  <p>Deleted by the customer:</p>
+                  <ul className="list-disc pl-5 [overflow-wrap:anywhere]">
+                    {review.deletedDocuments.map((d) => (
+                      <li key={d.id}>{d.name}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
               {review.coverageStart && (
                 <p>
@@ -236,6 +265,48 @@ export function AdminReviewDetail() {
               )}
             </CardContent>
           </Card>
+
+          {review.payments && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Payments</CardTitle>
+                <CardDescription>Everything paid for this case.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {review.payments.length === 0 && <p className="text-muted-foreground">No payments recorded.</p>}
+                {review.payments.map((p) => (
+                  <div key={p.id} className="flex justify-between gap-3">
+                    <div>
+                      <p>{PAYMENT_LABELS[p.type] ?? "Payment"}</p>
+                      <p className="text-muted-foreground">{new Date(p.createdAt).toLocaleDateString()}</p>
+                    </div>
+                    <div className="text-right">
+                      <p>{formatPrice(p.amountCents)}</p>
+                      <p className="text-muted-foreground capitalize">{p.status}</p>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {review.otherReviews.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Other reviews of this case</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                {review.otherReviews.map((other) => (
+                  <div key={other.id} className="flex items-center justify-between gap-3">
+                    <Link className="text-primary hover:underline" to={`/admin/reviews/${other.id}`} state={state}>
+                      Requested {new Date(other.requestedAt).toLocaleDateString()}
+                    </Link>
+                    <StatusChip status={other.status} />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         {/* Right: work area */}

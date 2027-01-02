@@ -33,7 +33,11 @@ const CUSTOMER_LINKS = [
   { to: "/cases", label: "Cases" },
 ];
 const REVIEWER_LINKS = [{ to: "/admin/reviews", label: "Queue" }];
-const ADMIN_LINKS = [...REVIEWER_LINKS, { to: "/admin/people", label: "People" }];
+const ADMIN_LINKS = [
+  ...REVIEWER_LINKS,
+  { to: "/admin/history", label: "History" },
+  { to: "/admin/people", label: "People" },
+];
 const LINKS_BY_ROLE = { customer: CUSTOMER_LINKS, reviewer: REVIEWER_LINKS, admin: ADMIN_LINKS };
 
 // Landing page sections, shown to signed-out visitors
